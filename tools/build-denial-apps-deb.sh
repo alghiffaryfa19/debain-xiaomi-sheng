@@ -127,7 +127,7 @@ Maintainer: debian-xiaomi-sheng <builder@localhost>
 Installed-Size: ${INSTALLED_KB}
 Section: utils
 Priority: optional
-Depends: denial, libwayland-client0, libxkbcommon0, libfontconfig1, libvulkan1, libsqlite3-0, libdbus-1-3, pipewire-audio
+Depends: denial, ffmpeg, libarchive-tools, libdrm2, libfreetype6, libfontconfig1, libpipewire-0.3-0t64 | libpipewire-0.3-0, libwayland-client0, libxkbcommon0, libvulkan1, pipewire-audio, pipewire-bin
 Homepage: https://github.com/denialwm/denial-apps
 Description: Native GPUI apps for Denial DE (Calculator, Clock, Files, Gallery)
  Built from denialwm/denial-apps for Debian 14 (Forky) arm64, including

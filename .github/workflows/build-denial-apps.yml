@@ -28,11 +28,13 @@ jobs:
           apt-get update
           apt-get install -y --no-install-recommends \
             build-essential ca-certificates clang cmake curl dpkg-dev git \
-            libasound2-dev libclang-dev libdbus-1-dev libfontconfig-dev \
+            libasound2-dev libavcodec-dev libavformat-dev libavutil-dev \
+            libclang-dev libdbus-1-dev libdrm-dev libfontconfig-dev \
             libfreetype-dev libgstreamer-plugins-base1.0-dev libgstreamer1.0-dev \
-            libpipewire-0.3-dev libsqlite3-dev libssl-dev libvulkan-dev \
-            libwayland-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev \
-            libxcb1-dev libxkbcommon-dev pkg-config
+            libpipewire-0.3-dev libsqlite3-dev libssl-dev libswresample-dev \
+            libswscale-dev libvulkan-dev libwayland-dev libxcb-render0-dev \
+            libxcb-shape0-dev libxcb-xfixes0-dev libxcb1-dev libxkbcommon-dev \
+            pkg-config
           curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain stable
           echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
 
