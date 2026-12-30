@@ -10,8 +10,15 @@ Mainline Linux with **Debian 14 (Forky)** and your choice of **GNOME Shell Mobil
 - **Optional Android Apps (`--enable-droidloom`)**: Optionally bake [**Droidloom**](https://github.com/denialwm/droidloom) (`droidloom-base`, `droidloom-image`, `droidloom-runtime` with Debian `unshare --forward-signals` wrapper) and **LiteGapps** (`--enable-droidloom-gapps`) directly into the rootfs.
 - **Prebuilt Kernel & Device Packages**: Automatically pulled from [`alghiffaryfa19/sheng-debian-packages`](https://github.com/alghiffaryfa19/sheng-debian-packages) (`debian-14-deb` release), including the mainline SM8550 kernel (`linux-image-sm8550`), firmware, ALSA UCM2 audio, Qualcomm Iris VA-API, patched `libcamera` + PipeWire plugin, sensors, FPC1553 fingerprint support, official keyboard helpers, MiPPS fast charging, and bypass charging.
 - **U-Boot Dual Boot with Android**: Powered by [`zkec/uboot-sheng`](https://github.com/zkec/uboot-sheng). Boot Android or Debian from an on-screen boot menu using **Volume Up/Down** and **Power**, without manually switching A/B slots from a PC.
-- **Ready-to-Use Build Outputs**: Every build produces:
-  - `root-debian-<de>.sparse.img` — Android sparse ext4 rootfs image (`LABEL=SHENGROOT`, works on both `linux` for Dual Boot and `userdata` for Single Boot, auto-expands on first boot via `x-systemd.growfs`)
+- **Prebuilt Release Variants**: GitHub Actions builds a shared **CLI** base first and extends it in parallel into 7 ready-to-download variants on GitHub Releases (automatically split into `.part00`/`.part01` chunks if > 1.9 GiB):
+  - `root-debian-cli` — Minimal CLI (no desktop environment)
+  - `root-debian-gnome-mobile` — GNOME Shell Mobile 51
+  - `root-debian-gnome-mobile-droidloom` — GNOME Shell Mobile 51 + Droidloom
+  - `root-debian-gnome-mobile-droidloom-gapps` — GNOME Shell Mobile 51 + Droidloom + LiteGapps
+  - `root-debian-denial` — Denial DE
+  - `root-debian-denial-droidloom` — Denial DE + Droidloom
+  - `root-debian-denial-droidloom-gapps` — Denial DE + Droidloom + LiteGapps
+- **Shared Boot Outputs**:
   - `uboot-linux-bundle.tar.gz` — Pre-validated `Image.gz`, `initramfs.gz`, `linux.dtb`, and `cmdline.txt` ready for `zkec/uboot-sheng` Dual Boot
   - `boot-linux-native.img` — Standard Android v0 native Linux boot image (`root=PARTLABEL=linux`) for quick `fastboot boot` testing
   - `boot-linux-singleboot.img` — Standard Android v0 native Linux boot image (`root=PARTLABEL=userdata`) for Single Boot installation

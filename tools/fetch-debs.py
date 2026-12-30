@@ -156,13 +156,19 @@ def main() -> None:
     parser.add_argument(
         "--de",
         default=os.environ.get("SHENG_DE", defaults.get("SHENG_DE", "gnome-mobile")),
-        choices=["gnome-mobile", "denial"],
+        choices=["cli", "gnome-mobile", "denial"],
         help="Desktop environment to fetch packages for (default: gnome-mobile)",
     )
+    parser.add_argument("--gnome-only", action="store_true", help="Only download GNOME Shell Mobile 51 .deb packages")
     parser.add_argument("--include-dev", action="store_true", help="Also download -dev and optional libcamera packages")
     args = parser.parse_args()
 
     args.out.mkdir(parents=True, exist_ok=True)
+    if args.gnome_only:
+        gnome_debs = fetch_gnome_mobile(args.gnome_mobile_url, args.out)
+        print(f"[fetch] Ready: {len(gnome_debs)} GNOME Shell Mobile packages in {args.out}")
+        return
+
     sheng_debs = fetch_sheng_packages(args.packages_repo, args.packages_tag, args.out, args.include_dev)
     if args.de == "gnome-mobile":
         gnome_debs = fetch_gnome_mobile(args.gnome_mobile_url, args.out)
@@ -172,7 +178,7 @@ def main() -> None:
             stale = args.out / name
             if stale.exists():
                 stale.unlink()
-        print(f"[fetch] Ready: {len(sheng_debs)} sheng packages in {args.out} (DE={args.de}; Denial installed via signed APT repo)")
+        print(f"[fetch] Ready: {len(sheng_debs)} sheng packages in {args.out} (DE={args.de})")
 
 
 if __name__ == "__main__":

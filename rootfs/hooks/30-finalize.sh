@@ -35,7 +35,11 @@ for unit in "${UNITS[@]}"; do
     fi
 done
 
-systemctl set-default graphical.target 2>/dev/null || true
+if [[ "${SHENG_DE:-gnome-mobile}" == "cli" ]]; then
+    systemctl set-default multi-user.target 2>/dev/null || true
+else
+    systemctl set-default graphical.target 2>/dev/null || true
+fi
 
 # Copy /etc/skel/.config defaults if sheng-gnome-mobile installed monitors.xml after hook 10
 for home_dir in /home/*; do

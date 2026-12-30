@@ -7,9 +7,18 @@ ROOTFS="${1:?Usage: 20-install-debs.sh <rootfs-dir> <debs-dir>}"
 DEBS_DIR="${2:?Usage: 20-install-debs.sh <rootfs-dir> <debs-dir>}"
 
 shopt -s nullglob
-DEBS=("$DEBS_DIR"/*.deb)
+DEBS=()
+for f in "$DEBS_DIR"/*.deb; do
+    base="$(basename "$f")"
+    case "$base" in
+        gsd-mobile.deb|mutter-mobile.deb|gnome-shell-mobile.deb|sheng-gnome-mobile_*.deb)
+            continue
+            ;;
+    esac
+    DEBS+=("$f")
+done
 if (( ${#DEBS[@]} == 0 )); then
-    echo "ERROR: No .deb packages found in $DEBS_DIR. Run './build.sh fetch' and './build.sh debs' first." >&2
+    echo "ERROR: No sheng device/kernel .deb packages found in $DEBS_DIR. Run './build.sh fetch' first." >&2
     exit 1
 fi
 

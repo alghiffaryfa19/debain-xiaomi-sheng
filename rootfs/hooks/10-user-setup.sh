@@ -84,21 +84,23 @@ fi
 
 chroot "$ROOTFS" chown -R "$SHENG_USER:$SHENG_USER" "/home/$SHENG_USER"
 
-# GDM3 Auto-Login configuration
-mkdir -p "$ROOTFS/etc/gdm3"
-if [[ "$SHENG_AUTOLOGIN" == "true" || "$SHENG_AUTOLOGIN" == "1" ]]; then
-    cat > "$ROOTFS/etc/gdm3/daemon.conf" <<EOF
+# GDM3 Auto-Login configuration (only for graphical DEs; skipped for CLI)
+if [[ "${SHENG_DE:-gnome-mobile}" != "cli" ]]; then
+    mkdir -p "$ROOTFS/etc/gdm3"
+    if [[ "$SHENG_AUTOLOGIN" == "true" || "$SHENG_AUTOLOGIN" == "1" ]]; then
+        cat > "$ROOTFS/etc/gdm3/daemon.conf" <<EOF
 [daemon]
 WaylandEnable=true
 AutomaticLoginEnable=True
 AutomaticLogin=$SHENG_USER
 EOF
-    echo "[10-user-setup] Configured GDM3 autologin for '$SHENG_USER'"
-else
-    cat > "$ROOTFS/etc/gdm3/daemon.conf" <<EOF
+        echo "[10-user-setup] Configured GDM3 autologin for '$SHENG_USER'"
+    else
+        cat > "$ROOTFS/etc/gdm3/daemon.conf" <<EOF
 [daemon]
 WaylandEnable=true
 AutomaticLoginEnable=False
 EOF
-    echo "[10-user-setup] GDM3 autologin disabled"
+        echo "[10-user-setup] GDM3 autologin disabled"
+    fi
 fi

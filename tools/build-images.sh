@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: MIT
 # Build release artifacts in out/:
-#   1. root-debian-<de>.sparse.img  (Android sparse ext4 for `fastboot flash linux` or `userdata`)
-#   2. uboot-linux-bundle.tar.gz    (Image.gz, initramfs.gz, linux.dtb, cmdline.txt for zkec/uboot-sheng)
-#   3. boot-linux-native.img        (Android v0 boot image for Dual Boot / `fastboot boot` testing)
-#   4. boot-linux-singleboot.img    (Android v0 boot image for Single Boot on `userdata`)
+#   1. root-debian-<variant>.sparse.img  (Android sparse ext4 for `fastboot flash linux` or `userdata`)
+#   2. uboot-linux-bundle.tar.gz         (Image.gz, initramfs.gz, linux.dtb, cmdline.txt for zkec/uboot-sheng)
+#   3. boot-linux-native.img             (Android v0 boot image for Dual Boot / `fastboot boot` testing)
+#   4. boot-linux-singleboot.img         (Android v0 boot image for Single Boot on `userdata`)
 #   5. SHA256SUMS
 set -euo pipefail
 
@@ -13,68 +13,84 @@ ROOTFS_DIR="${ROOTFS_DIR:-$ROOT/build/rootfs}"
 OUT_DIR="${OUT_DIR:-$ROOT/out}"
 
 ENV_SHENG_DE="${SHENG_DE:-}"
+ENV_SHENG_ENABLE_DROIDLOOM="${SHENG_ENABLE_DROIDLOOM:-}"
+ENV_SHENG_ENABLE_DROIDLOOM_GAPPS="${SHENG_ENABLE_DROIDLOOM_GAPPS:-}"
+ROOTFS_ONLY="${SHENG_IMAGES_ROOTFS_ONLY:-false}"
+
 source "$ROOT/config/defaults.env"
 [[ -n "$ENV_SHENG_DE" ]] && SHENG_DE="$ENV_SHENG_DE"
+[[ -n "$ENV_SHENG_ENABLE_DROIDLOOM" ]] && SHENG_ENABLE_DROIDLOOM="$ENV_SHENG_ENABLE_DROIDLOOM"
+[[ -n "$ENV_SHENG_ENABLE_DROIDLOOM_GAPPS" ]] && SHENG_ENABLE_DROIDLOOM_GAPPS="$ENV_SHENG_ENABLE_DROIDLOOM_GAPPS"
 
 HEADROOM_MIB="${SHENG_ROOT_HEADROOM_MIB:-1536}"
-ROOT_SPARSE_NAME="root-debian-${SHENG_DE}.sparse.img"
+
+VARIANT="$SHENG_DE"
+if [[ "$SHENG_ENABLE_DROIDLOOM" == "true" ]]; then
+    VARIANT="${VARIANT}-droidloom"
+    if [[ "$SHENG_ENABLE_DROIDLOOM_GAPPS" == "true" ]]; then
+        VARIANT="${VARIANT}-gapps"
+    fi
+fi
+ROOT_SPARSE_NAME="root-debian-${VARIANT}.sparse.img"
 
 for tool in mke2fs img2simg gzip cpio tar sha256sum python3; do
     command -v "$tool" >/dev/null || { echo "ERROR: Missing required tool: $tool" >&2; exit 1; }
 done
 
 if [[ ! -d "$ROOTFS_DIR/usr" ]]; then
-    echo "ERROR: Rootfs directory $ROOTFS_DIR does not exist. Run './build.sh rootfs' first." >&2
+    echo "ERROR: Rootfs directory $ROOTFS_DIR does not exist. Run './build.sh rootfs' or './build.sh extend' first." >&2
     exit 1
 fi
 
 mkdir -p "$OUT_DIR"
+BUILT_FILES=()
 
-# 1. Locate installed SM8550 kernel Image and DTB inside rootfs
-KERNEL_IMG="$ROOTFS_DIR/boot/sheng/vmlinuz"
-DTB_FILE="$ROOTFS_DIR/boot/sheng/sheng.dtb"
-if [[ ! -f "$KERNEL_IMG" ]]; then
-    KERNEL_IMG="$(find "$ROOTFS_DIR/boot" -maxdepth 1 -name 'vmlinuz-*' | sort -V | tail -n 1 || true)"
-fi
-if [[ ! -f "$DTB_FILE" ]]; then
-    DTB_FILE="$(find "$ROOTFS_DIR/boot" -maxdepth 1 -name 'sm8550-xiaomi-sheng-*.dtb' | sort -V | tail -n 1 || true)"
-fi
-if [[ -z "$KERNEL_IMG" || ! -f "$KERNEL_IMG" ]]; then
-    echo "ERROR: Could not find installed kernel image in $ROOTFS_DIR/boot" >&2
-    exit 1
-fi
-if [[ -z "$DTB_FILE" || ! -f "$DTB_FILE" ]]; then
-    echo "ERROR: Could not find installed sm8550-xiaomi-sheng DTB in $ROOTFS_DIR/boot" >&2
-    exit 1
-fi
+if [[ "$ROOTFS_ONLY" != "true" ]]; then
+    # 1. Locate installed SM8550 kernel Image and DTB inside rootfs
+    KERNEL_IMG="$ROOTFS_DIR/boot/sheng/vmlinuz"
+    DTB_FILE="$ROOTFS_DIR/boot/sheng/sheng.dtb"
+    if [[ ! -f "$KERNEL_IMG" ]]; then
+        KERNEL_IMG="$(find "$ROOTFS_DIR/boot" -maxdepth 1 -name 'vmlinuz-*' | sort -V | tail -n 1 || true)"
+    fi
+    if [[ ! -f "$DTB_FILE" ]]; then
+        DTB_FILE="$(find "$ROOTFS_DIR/boot" -maxdepth 1 -name 'sm8550-xiaomi-sheng-*.dtb' | sort -V | tail -n 1 || true)"
+    fi
+    if [[ -z "$KERNEL_IMG" || ! -f "$KERNEL_IMG" ]]; then
+        echo "ERROR: Could not find installed kernel image in $ROOTFS_DIR/boot" >&2
+        exit 1
+    fi
+    if [[ -z "$DTB_FILE" || ! -f "$DTB_FILE" ]]; then
+        echo "ERROR: Could not find installed sm8550-xiaomi-sheng DTB in $ROOTFS_DIR/boot" >&2
+        exit 1
+    fi
 
-CMDLINE="$(python3 -c 'import json; print(json.load(open("'"$ROOT/config/debian-forky.json"'"))["kernel_cmdline"])')"
+    CMDLINE="$(python3 -c 'import json; print(json.load(open("'"$ROOT/config/debian-forky.json"'"))["kernel_cmdline"])')"
 
-# 2. Build U-Boot Linux bundle (Image.gz, initramfs.gz, linux.dtb, cmdline.txt)
-BUNDLE_DIR="$ROOT/build/uboot-linux"
-rm -rf "$BUNDLE_DIR"
-mkdir -p "$BUNDLE_DIR"
+    # 2. Build U-Boot Linux bundle (Image.gz, initramfs.gz, linux.dtb, cmdline.txt)
+    BUNDLE_DIR="$ROOT/build/uboot-linux"
+    rm -rf "$BUNDLE_DIR"
+    mkdir -p "$BUNDLE_DIR"
 
-echo "[images] Preparing U-Boot Linux bundle from $KERNEL_IMG..."
-if head -c 2 "$KERNEL_IMG" | od -An -tx1 | tr -d ' \n' | grep -qi '^1f8b$'; then
-    cp -f "$KERNEL_IMG" "$BUNDLE_DIR/Image.gz"
-else
-    gzip -9nc "$KERNEL_IMG" > "$BUNDLE_DIR/Image.gz"
-fi
-cp -f "$DTB_FILE" "$BUNDLE_DIR/linux.dtb"
-printf '%s\n' "$CMDLINE" > "$BUNDLE_DIR/cmdline.txt"
-"$ROOT/tools/build-initramfs.sh" "$ROOTFS_DIR" "$BUNDLE_DIR/initramfs.gz"
+    echo "[images] Preparing U-Boot Linux bundle from $KERNEL_IMG..."
+    if head -c 2 "$KERNEL_IMG" | od -An -tx1 | tr -d ' \n' | grep -qi '^1f8b$'; then
+        cp -f "$KERNEL_IMG" "$BUNDLE_DIR/Image.gz"
+    else
+        gzip -9nc "$KERNEL_IMG" > "$BUNDLE_DIR/Image.gz"
+    fi
+    cp -f "$DTB_FILE" "$BUNDLE_DIR/linux.dtb"
+    printf '%s\n' "$CMDLINE" > "$BUNDLE_DIR/cmdline.txt"
+    "$ROOT/tools/build-initramfs.sh" "$ROOTFS_DIR" "$BUNDLE_DIR/initramfs.gz"
 
-# Validate bundle strictly against zkec/uboot-sheng constraints
-python3 "$ROOT/tools/check-uboot-bundle.py" "$BUNDLE_DIR"
+    # Validate bundle strictly against zkec/uboot-sheng constraints
+    python3 "$ROOT/tools/check-uboot-bundle.py" "$BUNDLE_DIR"
 
-tar -C "$BUNDLE_DIR" -czf "$OUT_DIR/uboot-linux-bundle.tar.gz" Image.gz initramfs.gz linux.dtb cmdline.txt
-echo "[images] Created $OUT_DIR/uboot-linux-bundle.tar.gz"
+    tar -C "$BUNDLE_DIR" -czf "$OUT_DIR/uboot-linux-bundle.tar.gz" Image.gz initramfs.gz linux.dtb cmdline.txt
+    echo "[images] Created $OUT_DIR/uboot-linux-bundle.tar.gz"
 
-# 3. Build Android v0 native Linux boot images:
-#    - boot-linux-native.img     (Dual Boot: root=PARTLABEL=linux)
-#    - boot-linux-singleboot.img (Single Boot: root=PARTLABEL=userdata)
-python3 - "$BUNDLE_DIR" "$OUT_DIR/boot-linux-native.img" "$OUT_DIR/boot-linux-singleboot.img" <<'PY'
+    # 3. Build Android v0 native Linux boot images:
+    #    - boot-linux-native.img     (Dual Boot: root=PARTLABEL=linux)
+    #    - boot-linux-singleboot.img (Single Boot: root=PARTLABEL=userdata)
+    python3 - "$BUNDLE_DIR" "$OUT_DIR/boot-linux-native.img" "$OUT_DIR/boot-linux-singleboot.img" <<'PY'
 import hashlib, pathlib, struct, sys
 
 bundle = pathlib.Path(sys.argv[1])
@@ -136,11 +152,13 @@ def build_v0_boot(out_path: pathlib.Path, cmdline_str: str) -> None:
 build_v0_boot(dual_out, dual_cmdline)
 build_v0_boot(single_out, single_cmdline)
 PY
+    BUILT_FILES+=(uboot-linux-bundle.tar.gz boot-linux-native.img boot-linux-singleboot.img)
+fi
 
 # 4. Build Root ext4 image (4096-byte block size, label SHENGROOT) & convert to Android sparse image
 USED_MIB="$(du -sm "$ROOTFS_DIR" | awk '{print $1}')"
 TOTAL_MIB=$(( ((USED_MIB + HEADROOM_MIB + 63) / 64) * 64 ))
-ROOT_RAW="$OUT_DIR/root-debian-${SHENG_DE}.ext4.img"
+ROOT_RAW="$OUT_DIR/root-debian-${VARIANT}.ext4.img"
 
 echo "[images] Packing rootfs (${USED_MIB} MiB used -> ${TOTAL_MIB} MiB ext4 image)..."
 rm -f "$ROOT_RAW"
@@ -150,11 +168,12 @@ mke2fs -t ext4 -b 4096 -L SHENGROOT -d "$ROOTFS_DIR" -F "$ROOT_RAW"
 echo "[images] Converting rootfs to Android sparse image (${ROOT_SPARSE_NAME})..."
 img2simg -s "$ROOT_RAW" "$OUT_DIR/$ROOT_SPARSE_NAME"
 rm -f "$ROOT_RAW"
+BUILT_FILES=("$ROOT_SPARSE_NAME" "${BUILT_FILES[@]}")
 
 # 5. Generate SHA256SUMS
 (
     cd "$OUT_DIR"
-    sha256sum "$ROOT_SPARSE_NAME" uboot-linux-bundle.tar.gz boot-linux-native.img boot-linux-singleboot.img > SHA256SUMS
+    sha256sum "${BUILT_FILES[@]}" > SHA256SUMS
 )
 
 echo "[images] Release artifacts ready in $OUT_DIR:"

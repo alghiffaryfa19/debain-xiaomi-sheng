@@ -19,10 +19,21 @@ This guide explains how to install **Debian 14 (Forky)** (GNOME Shell Mobile or 
 4. **Stock `boot.img`** matching your exact installed Android/HyperOS firmware version.
 5. **TWRP or another custom recovery** with ADB shell access (for resizing `userdata` and creating the `linux` partition).
 6. **A Linux PC** with `adb`, `fastboot`, `zstd`, and the [`zkec/uboot-sheng`](https://github.com/zkec/uboot-sheng) build tools installed.
-7. **Release files** from this repository's build output (`out/`):
-   - `root-debian-<de>.sparse.img` (decompress `.zst` with `zstd -d` first)
+7. **Prebuilt Release files** downloaded from this repository's **GitHub Releases** page:
+   - Your chosen rootfs variant: `root-debian-<variant>.sparse.img.zst` (or split `.part00`, `.part01`, ... files)
+     - Available variants: `cli`, `gnome-mobile`, `gnome-mobile-droidloom`, `gnome-mobile-droidloom-gapps`, `denial`, `denial-droidloom`, `denial-droidloom-gapps`
    - `uboot-linux-bundle.tar.gz`
    - `boot-linux-native.img` *(optional, for quick RAM-boot testing)*
+
+> **Decompressing (and reassembling split files):**
+> Large images (such as Droidloom + LiteGapps) are automatically split into `.part00`, `.part01`, ... chunks to stay under GitHub's 2 GiB release asset limit. Reassemble and decompress before flashing:
+> ```bash
+> # Only needed if your variant was split into .part* files:
+> cat root-debian-<variant>.sparse.img.zst.part* > root-debian-<variant>.sparse.img.zst
+>
+> # Decompress:
+> zstd -d root-debian-<variant>.sparse.img.zst
+> ```
 
 ---
 

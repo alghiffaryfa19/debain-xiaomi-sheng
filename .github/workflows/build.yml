@@ -1,20 +1,17 @@
-name: Build Debian 14 (Forky) Images for Xiaomi Pad 6S Pro (sheng)
+name: Build & Release Debian 14 (Forky) Images for Xiaomi Pad 6S Pro (sheng)
 
 on:
   workflow_dispatch:
     inputs:
-      de:
-        description: "Desktop Environment ('gnome-mobile' or 'denial')"
-        required: true
-        default: "gnome-mobile"
-        type: choice
-        options:
-          - gnome-mobile
-          - denial
       packages_tag:
         description: "Release tag in alghiffaryfa19/sheng-debian-packages"
         required: true
         default: "debian-14-deb"
+        type: string
+      release_tag:
+        description: "GitHub Release tag (leave empty for build-<run_number>)"
+        required: false
+        default: ""
         type: string
       username:
         description: "Default Linux username"
@@ -27,27 +24,17 @@ on:
         default: "sheng"
         type: string
       autologin:
-        description: "Enable GDM3 auto-login into the selected Wayland session"
+        description: "Enable GDM3 auto-login for graphical variants"
         required: true
         default: "true"
         type: choice
         options:
           - "true"
           - "false"
-      enable_droidloom:
-        description: "Include Droidloom Android runtime in rootfs"
-        required: false
-        default: false
-        type: boolean
-      enable_droidloom_gapps:
-        description: "Inject LiteGapps (Android 17 / API 37) into Droidloom"
-        required: false
-        default: true
-        type: boolean
       publish_release:
-        description: "Publish built images to GitHub Releases"
+        description: "Publish all built images to GitHub Releases"
         required: true
-        default: "false"
+        default: true
         type: boolean
   push:
     tags:
@@ -57,12 +44,135 @@ permissions:
   contents: write
 
 jobs:
-  build:
-    name: Native ARM64 Build (Debian 14 Forky + ${{ github.event.inputs.de || 'gnome-mobile' }})
+  # Stage 1A: Build base CLI rootfs once, export reusable tarball + CLI sparse image + shared boot images
+  base-cli:
+    name: "Stage 1: Base CLI Rootfs & Boot Images"
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 90
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Free runner disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL || true
+          df -h
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            android-sdk-libsparse-utils ca-certificates cpio curl \
+            debootstrap dpkg-dev e2fsprogs gnupg gzip mmdebstrap \
+            python3 tar xz-utils zstd
+          curl -sSL https://deb.debian.org/debian/pool/main/d/debian-archive-keyring/debian-archive-keyring_2025.1_all.deb -o /tmp/debian-archive-keyring.deb
+          sudo dpkg -i /tmp/debian-archive-keyring.deb
+          rm -f /tmp/debian-archive-keyring.deb
+
+      - name: Run pre-build sanity checks
+        run: ./build.sh check
+
+      - name: Fetch sheng-debian-packages & kernel (.deb)
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          SHENG_PACKAGES_TAG: ${{ github.event.inputs.packages_tag || 'debian-14-deb' }}
+          SHENG_DE: cli
+        run: ./build.sh fetch
+
+      - name: Build base CLI rootfs, save reusable tarball, and pack CLI + boot images
+        env:
+          SHENG_DE: cli
+          SHENG_USER: ${{ secrets.SHENG_USER || github.event.inputs.username || 'sheng' }}
+          SHENG_PASSWORD: ${{ secrets.SHENG_PASSWORD || github.event.inputs.password || 'sheng' }}
+          SHENG_PASSWORD_HASH: ${{ secrets.SHENG_PASSWORD_HASH }}
+          SHENG_SSH_AUTHORIZED_KEYS: ${{ secrets.SHENG_SSH_AUTHORIZED_KEYS }}
+          SHENG_AUTOLOGIN: ${{ github.event.inputs.autologin || 'true' }}
+          SHENG_SAVE_BASE_TAR: build/base-cli-rootfs.tar.zst
+        run: |
+          sudo -E ./build.sh rootfs
+          sudo -E ./build.sh images
+          sudo chown -R "$(id -u):$(id -g)" build/base-cli-rootfs.tar.zst out
+          ./tools/pack-release-file.sh out/root-debian-cli.sparse.img
+          rm -f out/SHA256SUMS
+          ls -lh build/base-cli-rootfs.tar.zst out/
+
+      - name: Upload reusable base CLI rootfs tarball
+        uses: actions/upload-artifact@v4
+        with:
+          name: base-cli-rootfs
+          path: build/base-cli-rootfs.tar.zst
+          retention-days: 1
+
+      - name: Upload CLI & shared boot release assets
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-cli
+          path: |
+            out/root-debian-cli.sparse.img.zst*
+            out/uboot-linux-bundle.tar.gz
+            out/boot-linux-native.img
+            out/boot-linux-singleboot.img
+          retention-days: 7
+
+  # Stage 1B: Build Droidloom base/image/runtime .debs once in parallel with base-cli
+  droidloom-debs:
+    name: "Stage 1: Build Droidloom Base DEBs"
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 45
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Droidloom repack dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential ca-certificates curl dpkg-dev tar zstd
+
+      - name: Build Droidloom Debian packages (--no-gapps)
+        run: ./build.sh droidloom
+
+      - name: Upload Droidloom base .deb packages
+        uses: actions/upload-artifact@v4
+        with:
+          name: droidloom-base-debs
+          path: build/droidloom-debs/*.deb
+          retention-days: 1
+
+  # Stage 2: Extend base CLI rootfs in parallel for all GNOME Mobile & Denial variants
+  variants:
+    name: "Stage 2: ${{ matrix.name }}"
+    needs: [base-cli, droidloom-debs]
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 120
-    env:
-      SHENG_DE: ${{ github.event.inputs.de || 'gnome-mobile' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: gnome-mobile
+            de: gnome-mobile
+            droidloom: "false"
+            gapps: "false"
+          - name: gnome-mobile-droidloom
+            de: gnome-mobile
+            droidloom: "true"
+            gapps: "false"
+          - name: gnome-mobile-droidloom-gapps
+            de: gnome-mobile
+            droidloom: "true"
+            gapps: "true"
+          - name: denial
+            de: denial
+            droidloom: "false"
+            gapps: "false"
+          - name: denial-droidloom
+            de: denial
+            droidloom: "true"
+            gapps: "false"
+          - name: denial-droidloom-gapps
+            de: denial
+            droidloom: "true"
+            gapps: "true"
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -77,14 +187,10 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             android-sdk-libsparse-utils build-essential ca-certificates \
-            cpio curl debootstrap dpkg-dev e2fsprogs gnupg gzip \
-            mmdebstrap python3 tar xz-utils zstd
-          curl -sSL https://deb.debian.org/debian/pool/main/d/debian-archive-keyring/debian-archive-keyring_2025.1_all.deb -o /tmp/debian-archive-keyring.deb
-          sudo dpkg -i /tmp/debian-archive-keyring.deb
-          rm -f /tmp/debian-archive-keyring.deb
+            cpio curl dpkg-dev e2fsprogs gnupg gzip python3 tar xz-utils zstd
 
       - name: Setup Rust toolchain (for Droidloom LiteGapps builder)
-        if: github.event.inputs.enable_droidloom == 'true' && github.event.inputs.enable_droidloom_gapps != 'false'
+        if: matrix.droidloom == 'true' && matrix.gapps == 'true'
         run: |
           if ! command -v rustup >/dev/null 2>&1; then
             curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain stable
@@ -92,62 +198,113 @@ jobs:
           fi
           echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
 
-      - name: Run pre-build sanity checks
-        run: ./build.sh check
+      - name: Download reusable base CLI rootfs tarball
+        uses: actions/download-artifact@v4
+        with:
+          name: base-cli-rootfs
+          path: build
 
-      - name: Fetch sheng-debian-packages, kernel, and desktop .debs
+      - name: Download prebuilt Droidloom base DEBs
+        if: matrix.droidloom == 'true'
+        uses: actions/download-artifact@v4
+        with:
+          name: droidloom-base-debs
+          path: build/droidloom-debs
+
+      - name: Fetch GNOME Shell Mobile 51 & build sheng-gnome-mobile
+        if: matrix.de == 'gnome-mobile'
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          SHENG_PACKAGES_TAG: ${{ github.event.inputs.packages_tag || 'debian-14-deb' }}
-        run: ./build.sh fetch
-
-      - name: Build local desktop configuration .deb
-        run: ./build.sh debs
-
-      - name: Build Debian 14 (Forky) rootfs & U-Boot / sparse images
-        env:
-          SHENG_USER: ${{ secrets.SHENG_USER || github.event.inputs.username || 'sheng' }}
-          SHENG_PASSWORD: ${{ secrets.SHENG_PASSWORD || github.event.inputs.password || 'sheng' }}
-          SHENG_PASSWORD_HASH: ${{ secrets.SHENG_PASSWORD_HASH }}
-          SHENG_SSH_AUTHORIZED_KEYS: ${{ secrets.SHENG_SSH_AUTHORIZED_KEYS }}
-          SHENG_AUTOLOGIN: ${{ github.event.inputs.autologin || 'true' }}
-          SHENG_ENABLE_DROIDLOOM: ${{ github.event.inputs.enable_droidloom || 'false' }}
-          SHENG_ENABLE_DROIDLOOM_GAPPS: ${{ github.event.inputs.enable_droidloom_gapps != 'false' && 'true' || 'false' }}
+          SHENG_DE: gnome-mobile
         run: |
-          sudo -E ./build.sh rootfs
+          python3 tools/fetch-debs.py --gnome-only
+          ./build.sh debs
+
+      - name: Extend CLI rootfs with ${{ matrix.name }} & pack sparse image
+        env:
+          SHENG_DE: ${{ matrix.de }}
+          SHENG_USER: ${{ secrets.SHENG_USER || github.event.inputs.username || 'sheng' }}
+          SHENG_AUTOLOGIN: ${{ github.event.inputs.autologin || 'true' }}
+          SHENG_ENABLE_DROIDLOOM: ${{ matrix.droidloom }}
+          SHENG_ENABLE_DROIDLOOM_GAPPS: ${{ matrix.gapps }}
+          SHENG_BASE_TAR: build/base-cli-rootfs.tar.zst
+          SHENG_IMAGES_ROOTFS_ONLY: "true"
+        run: |
+          sudo -E ./build.sh extend
           sudo -E ./build.sh images
           sudo chown -R "$(id -u):$(id -g)" out
+          ./tools/pack-release-file.sh "out/root-debian-${{ matrix.name }}.sparse.img"
+          rm -f out/SHA256SUMS
+          ls -lh out/
 
-      - name: Compress rootfs image for upload
-        run: |
-          cd out
-          SPARSE="root-debian-${SHENG_DE}.sparse.img"
-          zstd -T0 -12 --rm "$SPARSE" -o "${SPARSE}.zst"
-          sha256sum "${SPARSE}.zst" uboot-linux-bundle.tar.gz boot-linux-native.img boot-linux-singleboot.img > SHA256SUMS.zst
-          ls -lh
-
-      - name: Upload workflow build artifacts
+      - name: Upload ${{ matrix.name }} release assets
         uses: actions/upload-artifact@v4
         with:
-          name: debian-forky-${{ env.SHENG_DE }}-sheng
-          path: |
-            out/root-debian-*.sparse.img.zst
-            out/uboot-linux-bundle.tar.gz
-            out/boot-linux-native.img
-            out/boot-linux-singleboot.img
-            out/SHA256SUMS
-            out/SHA256SUMS.zst
-          retention-days: 14
+          name: release-${{ matrix.name }}
+          path: out/root-debian-${{ matrix.name }}.sparse.img.zst*
+          retention-days: 7
+
+  # Stage 3: Collect all variants + shared boot images, generate SHA256SUMS, and publish GitHub Release
+  release:
+    name: "Stage 3: Publish GitHub Release"
+    needs: [base-cli, variants]
+    if: startsWith(github.ref, 'refs/tags/v') || github.event.inputs.publish_release == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Download all release artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: release-*
+          path: release-assets
+          merge-multiple: true
+
+      - name: Generate unified SHA256SUMS
+        run: |
+          cd release-assets
+          sha256sum * > SHA256SUMS
+          ls -lh
+          cat SHA256SUMS
 
       - name: Publish GitHub Release
-        if: startsWith(github.ref, 'refs/tags/v') || github.event.inputs.publish_release == 'true'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || format('build-{0}', github.run_number) }}
-          files: |
-            out/root-debian-*.sparse.img.zst
-            out/uboot-linux-bundle.tar.gz
-            out/boot-linux-native.img
-            out/boot-linux-singleboot.img
-            out/SHA256SUMS
-            out/SHA256SUMS.zst
+          tag_name: >-
+            ${{
+              startsWith(github.ref, 'refs/tags/v') && github.ref_name ||
+              (github.event.inputs.release_tag != '' && github.event.inputs.release_tag) ||
+              format('build-{0}', github.run_number)
+            }}
+          name: >-
+            Debian 14 (Forky) for Xiaomi Pad 6S Pro (sheng) — ${{
+              startsWith(github.ref, 'refs/tags/v') && github.ref_name ||
+              (github.event.inputs.release_tag != '' && github.event.inputs.release_tag) ||
+              format('build-{0}', github.run_number)
+            }}
+          body: |
+            ## Prebuilt Debian 14 (Forky) Images for Xiaomi Pad 6S Pro (`sheng`)
+
+            ### Shared Boot Files (pick one boot method)
+            - **Dual Boot (U-Boot, Recommended)**: `uboot-linux-bundle.tar.gz` (`Image.gz`, `initramfs.gz`, `linux.dtb`, `cmdline.txt` for [`zkec/uboot-sheng`](https://github.com/zkec/uboot-sheng))
+            - **Single Boot (`userdata`)**: `boot-linux-singleboot.img` (`root=PARTLABEL=userdata`)
+            - **Quick RAM Test**: `boot-linux-native.img` (`fastboot boot boot-linux-native.img`)
+
+            ### Rootfs Variants (pick one)
+            - `root-debian-cli.sparse.img.zst` — Minimal CLI (no desktop environment)
+            - `root-debian-gnome-mobile.sparse.img.zst` — GNOME Shell Mobile 51
+            - `root-debian-gnome-mobile-droidloom.sparse.img.zst` — GNOME Shell Mobile 51 + Droidloom
+            - `root-debian-gnome-mobile-droidloom-gapps.sparse.img.zst` — GNOME Shell Mobile 51 + Droidloom + LiteGapps
+            - `root-debian-denial.sparse.img.zst` — Denial DE
+            - `root-debian-denial-droidloom.sparse.img.zst` — Denial DE + Droidloom
+            - `root-debian-denial-droidloom-gapps.sparse.img.zst` — Denial DE + Droidloom + LiteGapps
+
+            ### Decompressing (and reassembling split files if `.part*`)
+            ```bash
+            # If the image was split into .part00, .part01, ...:
+            cat root-debian-<variant>.sparse.img.zst.part* > root-debian-<variant>.sparse.img.zst
+
+            # Decompress before flashing:
+            zstd -d root-debian-<variant>.sparse.img.zst
+            ```
+
+            See [`docs/INSTALL.md`](docs/INSTALL.md) for complete Dual Boot and Single Boot installation instructions.
+          files: release-assets/*

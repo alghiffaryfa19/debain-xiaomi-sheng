@@ -15,15 +15,18 @@ Commands:
               (and GNOME Shell Mobile 51 .debs when --de gnome-mobile) into build/debs/
   debs        Build local desktop configuration .deb packages into build/debs/
   droidloom   Build Droidloom Android runtime .deb packages (--no-gapps by default)
-  rootfs      Assemble Debian 14 (Forky) arm64 rootfs (requires root/sudo)
-  images      Build root-debian-<de>.sparse.img, uboot-linux-bundle.tar.gz,
-              boot-linux-native.img, and SHA256SUMS in out/
+  rootfs      Bootstrap base CLI rootfs (and optionally install DE + Droidloom)
+  extend      Extend a prebuilt CLI rootfs tarball (--base-tar) with DE and/or Droidloom
+  images      Build root-debian-<variant>.sparse.img (+ boot images for CLI/full builds) in out/
   all         Run fetch -> debs -> rootfs -> images
   check       Run bash/python syntax and JSON configuration checks
   clean       Remove build/ and out/ directories
 
-Options (for fetch / debs / rootfs / images / all):
-  --de <gnome-mobile|denial>            Desktop environment (default: gnome-mobile)
+Options:
+  --de <cli|gnome-mobile|denial>        Target variant (default: gnome-mobile)
+  --base-tar <path>                     Base CLI rootfs .tar.zst for `extend`
+  --save-base-tar <path>                Save base CLI rootfs tarball during `rootfs`
+  --rootfs-only                         Only pack sparse rootfs image in `images` (skip boot images)
   --user <username>                     Override SHENG_USER (default: sheng)
   --password <pass>                     Override SHENG_PASSWORD (default: sheng)
   --password-hash <hash>                Override SHENG_PASSWORD_HASH (takes precedence over --password)
@@ -43,6 +46,9 @@ shift || true
 while [[ $# -gt 0 ]]; do
     case "$1" in
         --de)                     export SHENG_DE="$2"; shift 2 ;;
+        --base-tar)               export SHENG_BASE_TAR="$2"; shift 2 ;;
+        --save-base-tar)          export SHENG_SAVE_BASE_TAR="$2"; shift 2 ;;
+        --rootfs-only)            export SHENG_IMAGES_ROOTFS_ONLY="true"; shift ;;
         --user)                   export SHENG_USER="$2"; shift 2 ;;
         --password)               export SHENG_PASSWORD="$2"; shift 2 ;;
         --password-hash)          export SHENG_PASSWORD_HASH="$2"; shift 2 ;;
@@ -59,8 +65,8 @@ while [[ $# -gt 0 ]]; do
 done
 
 case "${SHENG_DE:-gnome-mobile}" in
-    gnome-mobile|denial) ;;
-    *) echo "ERROR: Invalid --de '${SHENG_DE}' (expected: gnome-mobile|denial)" >&2; exit 1 ;;
+    cli|gnome-mobile|denial) ;;
+    *) echo "ERROR: Invalid --de '${SHENG_DE}' (expected: cli|gnome-mobile|denial)" >&2; exit 1 ;;
 esac
 
 run_check() {
@@ -86,6 +92,7 @@ case "$CMD" in
     debs)      "$ROOT/tools/build-local-debs.sh" ;;
     droidloom) "$ROOT/tools/build-droidloom-debs.sh" --no-gapps ;;
     rootfs)    "$ROOT/tools/build-rootfs.sh" ;;
+    extend)    "$ROOT/tools/extend-rootfs.sh" ;;
     images)    "$ROOT/tools/build-images.sh" ;;
     all)
         python3 "$ROOT/tools/fetch-debs.py"

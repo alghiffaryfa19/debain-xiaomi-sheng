@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: MIT
-# Assemble the Debian 14 (Forky) arm64 rootfs (GNOME Shell Mobile or Denial DE + optional Droidloom) in build/rootfs/.
+# Assemble Debian 14 (Forky) arm64 base CLI rootfs in build/rootfs/,
+# optionally saving a reusable CLI tarball (--save-base-tar) and/or installing DE + Droidloom.
 set -euo pipefail
 
 ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -12,7 +13,6 @@ if [[ "$(id -u)" -ne 0 ]]; then
     exit 1
 fi
 
-# Preserve any explicit CI / caller environment overrides before sourcing defaults.env
 ENV_SHENG_DE="${SHENG_DE:-}"
 ENV_SHENG_USER="${SHENG_USER:-}"
 ENV_SHENG_PASSWORD="${SHENG_PASSWORD:-}"
@@ -24,6 +24,7 @@ ENV_SHENG_AUTOLOGIN="${SHENG_AUTOLOGIN:-}"
 ENV_SHENG_SSH_AUTHORIZED_KEYS="${SHENG_SSH_AUTHORIZED_KEYS:-}"
 ENV_SHENG_ENABLE_DROIDLOOM="${SHENG_ENABLE_DROIDLOOM:-}"
 ENV_SHENG_ENABLE_DROIDLOOM_GAPPS="${SHENG_ENABLE_DROIDLOOM_GAPPS:-}"
+SAVE_BASE_TAR="${SHENG_SAVE_BASE_TAR:-}"
 
 source "$ROOT/config/defaults.env"
 
@@ -40,8 +41,8 @@ source "$ROOT/config/defaults.env"
 [[ -n "$ENV_SHENG_ENABLE_DROIDLOOM_GAPPS" ]] && SHENG_ENABLE_DROIDLOOM_GAPPS="$ENV_SHENG_ENABLE_DROIDLOOM_GAPPS"
 
 case "$SHENG_DE" in
-    gnome-mobile|denial) ;;
-    *) echo "ERROR: Unsupported SHENG_DE='$SHENG_DE' (expected: gnome-mobile|denial)" >&2; exit 1 ;;
+    cli|gnome-mobile|denial) ;;
+    *) echo "ERROR: Unsupported SHENG_DE='$SHENG_DE' (expected: cli|gnome-mobile|denial)" >&2; exit 1 ;;
 esac
 
 export SHENG_DE SHENG_USER SHENG_PASSWORD SHENG_PASSWORD_HASH SHENG_HOSTNAME \
@@ -49,28 +50,26 @@ export SHENG_DE SHENG_USER SHENG_PASSWORD SHENG_PASSWORD_HASH SHENG_HOSTNAME \
        SHENG_ENABLE_DROIDLOOM SHENG_ENABLE_DROIDLOOM_GAPPS \
        DENIAL_APT_URI DENIAL_APT_SUITE DENIAL_KEY_URL DENIAL_KEY_FPR
 
-readarray -t CFG < <(python3 - "$ROOT/config/debian-forky.json" "$SHENG_DE" <<'PY'
+readarray -t CFG < <(python3 - "$ROOT/config/debian-forky.json" <<'PY'
 import json, sys
 d = json.load(open(sys.argv[1]))
-de = sys.argv[2]
-de_key = "gnome_mobile_packages" if de == "gnome-mobile" else "denial_packages"
 print(d["suite"])
 print(d["arch"])
 print(d["mirror"])
 print(",".join(d["components"]))
-print(",".join(d["base_packages"] + d[de_key]))
+print(",".join(d["base_packages"]))
 PY
 )
 SUITE="${CFG[0]}"
 ARCH="${CFG[1]}"
 MIRROR="${CFG[2]}"
 COMPONENTS="${CFG[3]}"
-PACKAGES="${CFG[4]}"
+BASE_PACKAGES="${CFG[4]}"
 
 rm -rf "$ROOTFS_DIR"
 mkdir -p "$ROOTFS_DIR"
 
-echo "[rootfs] Bootstrapping Debian 14 ($SUITE) [$ARCH] (DE=$SHENG_DE, Droidloom=$SHENG_ENABLE_DROIDLOOM)..."
+echo "[rootfs] Bootstrapping Debian 14 ($SUITE) [$ARCH] base CLI rootfs..."
 KEYRING="/usr/share/keyrings/debian-archive-keyring.gpg"
 if [[ ! -f "$KEYRING" ]] || ! gpg --list-keys --keyring "$KEYRING" 78DBA3BC47EF2265 >/dev/null 2>&1; then
     echo "[rootfs] Installing latest debian-archive-keyring (2025.1) for Debian 14 Forky..."
@@ -84,14 +83,14 @@ if command -v mmdebstrap >/dev/null 2>&1; then
         --architectures="$ARCH" \
         --components="$COMPONENTS" \
         --keyring="$KEYRING" \
-        --include="$PACKAGES" \
+        --include="$BASE_PACKAGES" \
         "$SUITE" "$ROOTFS_DIR" "$MIRROR"
 else
     debootstrap \
         --arch="$ARCH" \
         --components="$COMPONENTS" \
         --keyring="$KEYRING" \
-        --include="$PACKAGES" \
+        --include="$BASE_PACKAGES" \
         "$SUITE" "$ROOTFS_DIR" "$MIRROR"
 fi
 
@@ -114,13 +113,24 @@ umount_pseudo() {
 trap umount_pseudo EXIT
 mount_pseudo
 
-echo "[rootfs] Running Hook 10: User & GDM3 autologin setup..."
+echo "[rootfs] Running Hook 10: User & system setup..."
 "$ROOT/rootfs/hooks/10-user-setup.sh" "$ROOTFS_DIR"
 
 echo "[rootfs] Running Hook 20: Installing sheng kernel & hardware packages..."
 "$ROOT/rootfs/hooks/20-install-debs.sh" "$ROOTFS_DIR" "$DEBS_DIR"
 
-echo "[rootfs] Running Hook 22: Optional Denial DE installation..."
+if [[ -n "$SAVE_BASE_TAR" && "$SHENG_DE" != "cli" ]]; then
+    echo "[rootfs] Saving reusable base CLI tarball before DE install: $SAVE_BASE_TAR"
+    umount_pseudo
+    mkdir -p "$(dirname "$SAVE_BASE_TAR")"
+    tar --numeric-owner --xattrs --acls -C "$ROOTFS_DIR" -cf - . | zstd -T0 -6 -o "$SAVE_BASE_TAR"
+    mount_pseudo
+fi
+
+echo "[rootfs] Running Hook 21: Optional GNOME Shell Mobile 51..."
+"$ROOT/rootfs/hooks/21-install-gnome-mobile.sh" "$ROOTFS_DIR" "$DEBS_DIR"
+
+echo "[rootfs] Running Hook 22: Optional Denial DE..."
 "$ROOT/rootfs/hooks/22-install-denial.sh" "$ROOTFS_DIR"
 
 echo "[rootfs] Running Hook 25: Optional Droidloom Android runtime & LiteGapps..."
@@ -131,4 +141,11 @@ echo "[rootfs] Running Hook 30: Finalizing services, dconf, PAM fprintd, and cle
 
 umount_pseudo
 trap - EXIT
-echo "[rootfs] Rootfs ready at: $ROOTFS_DIR"
+
+if [[ -n "$SAVE_BASE_TAR" && "$SHENG_DE" == "cli" ]]; then
+    echo "[rootfs] Saving finalized base CLI tarball: $SAVE_BASE_TAR"
+    mkdir -p "$(dirname "$SAVE_BASE_TAR")"
+    tar --numeric-owner --xattrs --acls -C "$ROOTFS_DIR" -cf - . | zstd -T0 -6 -o "$SAVE_BASE_TAR"
+fi
+
+echo "[rootfs] Rootfs ready at: $ROOTFS_DIR (DE=$SHENG_DE, Droidloom=$SHENG_ENABLE_DROIDLOOM)"
