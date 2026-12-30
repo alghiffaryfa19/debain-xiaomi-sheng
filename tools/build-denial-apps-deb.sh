@@ -74,6 +74,7 @@ mkdir -p \
     "$STAGE/usr/lib/systemd/system" \
     "$STAGE/usr/share/dbus-1/services" \
     "$STAGE/usr/share/dbus-1/system-services" \
+    "$STAGE/usr/share/dbus-1/system.d" \
     "$STAGE/usr/share/doc/denial-apps"
 
 SRC="$WORK_DIR/denial-apps"
@@ -108,7 +109,9 @@ install -m 0644 "$SRC/apps/clock-service/packaging/denial-clockd.service" "$STAG
 install -m 0644 "$SRC/apps/clock-service/packaging/denial-clock-wake.service" "$STAGE/usr/lib/systemd/system/"
 install -m 0644 "$SRC/apps/clock-service/packaging/org.denialwm.Clock1.service" "$STAGE/usr/share/dbus-1/services/"
 install -m 0644 "$SRC/apps/clock-service/packaging/org.denialwm.ClockWake1.service" "$STAGE/usr/share/dbus-1/system-services/"
-install -m 0644 "$SRC/apps/files/packaging/org.freedesktop.FileManager1.service" "$STAGE/usr/share/dbus-1/services/"
+install -m 0644 "$SRC/apps/clock-service/packaging/org.denialwm.ClockWake1.conf" "$STAGE/usr/share/dbus-1/system.d/"
+# Use a vendor-prefixed filename to avoid dpkg file conflicts with nautilus's org.freedesktop.FileManager1.service
+install -m 0644 "$SRC/apps/files/packaging/org.freedesktop.FileManager1.service" "$STAGE/usr/share/dbus-1/services/org.denialwm.FileManager1.service"
 
 # License & attribution
 install -m 0644 "$SRC/LICENSE.md" "$STAGE/usr/share/doc/denial-apps/LICENSE.md"
