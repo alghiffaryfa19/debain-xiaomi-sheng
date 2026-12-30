@@ -153,13 +153,26 @@ def main() -> None:
             defaults.get("GNOME_MOBILE_RELEASE_URL", "https://github.com/alghiffaryfa19/debian-xiaomi-piano/releases/download/gnome-mobile-51"),
         ),
     )
+    parser.add_argument(
+        "--de",
+        default=os.environ.get("SHENG_DE", defaults.get("SHENG_DE", "gnome-mobile")),
+        choices=["gnome-mobile", "denial"],
+        help="Desktop environment to fetch packages for (default: gnome-mobile)",
+    )
     parser.add_argument("--include-dev", action="store_true", help="Also download -dev and optional libcamera packages")
     args = parser.parse_args()
 
     args.out.mkdir(parents=True, exist_ok=True)
     sheng_debs = fetch_sheng_packages(args.packages_repo, args.packages_tag, args.out, args.include_dev)
-    gnome_debs = fetch_gnome_mobile(args.gnome_mobile_url, args.out)
-    print(f"[fetch] Ready: {len(sheng_debs)} sheng packages + {len(gnome_debs)} GNOME Shell Mobile packages in {args.out}")
+    if args.de == "gnome-mobile":
+        gnome_debs = fetch_gnome_mobile(args.gnome_mobile_url, args.out)
+        print(f"[fetch] Ready: {len(sheng_debs)} sheng packages + {len(gnome_debs)} GNOME Shell Mobile packages in {args.out}")
+    else:
+        for name in GNOME_MOBILE_DEBS:
+            stale = args.out / name
+            if stale.exists():
+                stale.unlink()
+        print(f"[fetch] Ready: {len(sheng_debs)} sheng packages in {args.out} (DE={args.de}; Denial installed via signed APT repo)")
 
 
 if __name__ == "__main__":

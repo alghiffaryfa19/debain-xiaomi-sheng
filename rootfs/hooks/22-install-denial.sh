@@ -1,0 +1,65 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: MIT
+# Hook 22: Install Denial DE from the official signed Denial APT repository when SHENG_DE=denial.
+set -euo pipefail
+
+ROOTFS="${1:?Usage: 22-install-denial.sh <rootfs-dir>}"
+ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)"
+
+SHENG_DE="${SHENG_DE:-gnome-mobile}"
+SHENG_USER="${SHENG_USER:-sheng}"
+DENIAL_APT_URI="${DENIAL_APT_URI:-https://packages.denialwm.org/apt}"
+DENIAL_APT_SUITE="${DENIAL_APT_SUITE:-trixie}"
+DENIAL_KEY_URL="${DENIAL_KEY_URL:-https://packages.denialwm.org/denial-repo-key.asc}"
+DENIAL_KEY_FPR="${DENIAL_KEY_FPR:-AE4108FA5E91E26BE0EE331E0F5B3AD16E023091}"
+
+if [[ "$SHENG_DE" != "denial" ]]; then
+    echo "[22-install-denial] SHENG_DE=$SHENG_DE; skipping Denial DE."
+    exit 0
+fi
+
+echo "[22-install-denial] Configuring official signed Denial APT repository..."
+KEY_TMP="$(mktemp)"
+trap 'rm -f "$KEY_TMP"' EXIT
+
+curl -fsSL "$DENIAL_KEY_URL" -o "$KEY_TMP"
+ACTUAL_FPR="$(gpg --show-keys --with-colons "$KEY_TMP" 2>/dev/null | awk -F: '$1 == "fpr" { print $10; exit }')"
+if [[ "$ACTUAL_FPR" != "$DENIAL_KEY_FPR" ]]; then
+    echo "ERROR: Denial APT key fingerprint mismatch: expected $DENIAL_KEY_FPR, got ${ACTUAL_FPR:-<empty>}" >&2
+    exit 1
+fi
+
+install -d -m 0755 "$ROOTFS/etc/apt/keyrings"
+install -m 0644 "$KEY_TMP" "$ROOTFS/etc/apt/keyrings/denial.asc"
+
+cat > "$ROOTFS/etc/apt/sources.list.d/denial.sources" <<EOF
+Types: deb
+URIs: ${DENIAL_APT_URI}
+Suites: ${DENIAL_APT_SUITE}
+Components: main
+Architectures: arm64
+Signed-By: /etc/apt/keyrings/denial.asc
+EOF
+
+echo "[22-install-denial] Installing denial and denial-flutter-engine..."
+chroot "$ROOTFS" /bin/bash -e <<'CHROOT_EOF'
+export DEBIAN_FRONTEND=noninteractive
+apt-get update
+apt-get install -y --no-install-recommends denial
+CHROOT_EOF
+
+# Ensure GDM3 waits briefly for the native Adreno/DPU KMS card before starting
+install -d -m 0755 "$ROOTFS/usr/lib/systemd/system/gdm.service.d"
+cp -f "$ROOT/packages/sheng-gnome-mobile/usr/lib/systemd/system/gdm.service.d/20-native-kms.conf" \
+      "$ROOTFS/usr/lib/systemd/system/gdm.service.d/20-native-kms.conf"
+
+# Set Denial as the default GDM3 Wayland session for the provisioned user
+install -d -m 0755 "$ROOTFS/var/lib/AccountsService/users"
+cat > "$ROOTFS/var/lib/AccountsService/users/$SHENG_USER" <<EOF
+[User]
+Session=denial
+SystemAccount=false
+EOF
+chmod 0644 "$ROOTFS/var/lib/AccountsService/users/$SHENG_USER"
+
+echo "[22-install-denial] Denial DE installed and configured as default session for '$SHENG_USER'."

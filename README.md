@@ -1,16 +1,20 @@
-# Debian 14 (Forky) + GNOME Shell Mobile for Xiaomi Pad 6S Pro (`sheng`)
+# Debian 14 (Forky) for Xiaomi Pad 6S Pro (`sheng`)
 
-Mainline Linux with **Debian 14 (Forky)** and **GNOME Shell Mobile 51** on the **Xiaomi Pad 6S Pro 12.4** (`xiaomi,sheng`, Qualcomm Snapdragon 8 Gen 2 / SM8550), featuring **U-Boot Dual Boot** alongside Android.
+Mainline Linux with **Debian 14 (Forky)** and your choice of **GNOME Shell Mobile 51** or **Denial DE** (plus optional **Droidloom** Android runtime & **LiteGapps**) on the **Xiaomi Pad 6S Pro 12.4** (`xiaomi,sheng`, Qualcomm Snapdragon 8 Gen 2 / SM8550), featuring **U-Boot Dual Boot** alongside Android.
 
 ## Key Features
 
-- **Distro & Desktop**: Debian 14 (`forky`) `arm64` + **GNOME Shell Mobile 51** (`World/MobileShell`, Wayland, 3048×2032 @ 120 Hz, 200% scale, `Force Phone Mode` quick toggle, GDM3 auto-login enabled by default).
+- **Desktop Environments (`--de`)**:
+  - **`gnome-mobile` (default)**: Debian 14 (`forky`) `arm64` + **GNOME Shell Mobile 51** (`World/MobileShell`, Wayland, 3048×2032 @ 120 Hz, 200% scale, `Force Phone Mode` & `Move Workspace To Front` extensions enabled by default, GDM3 auto-login).
+  - **`denial`**: Debian 14 (`forky`) `arm64` + [**Denial DE**](https://github.com/denialwm/denial) installed from the official signed Denial APT repository (`denial` + `denial-flutter-engine`, Wayland, GDM3 auto-login into the `denial` session).
+- **Optional Android Apps (`--enable-droidloom`)**: Optionally bake [**Droidloom**](https://github.com/denialwm/droidloom) (`droidloom-base`, `droidloom-image`, `droidloom-runtime` with Debian `unshare --forward-signals` wrapper) and **LiteGapps** (`--enable-droidloom-gapps`) directly into the rootfs.
 - **Prebuilt Kernel & Device Packages**: Automatically pulled from [`alghiffaryfa19/sheng-debian-packages`](https://github.com/alghiffaryfa19/sheng-debian-packages) (`debian-14-deb` release), including the mainline SM8550 kernel (`linux-image-sm8550`), firmware, ALSA UCM2 audio, Qualcomm Iris VA-API, patched `libcamera` + PipeWire plugin, sensors, FPC1553 fingerprint support, official keyboard helpers, MiPPS fast charging, and bypass charging.
 - **U-Boot Dual Boot with Android**: Powered by [`zkec/uboot-sheng`](https://github.com/zkec/uboot-sheng). Boot Android or Debian from an on-screen boot menu using **Volume Up/Down** and **Power**, without manually switching A/B slots from a PC.
 - **Ready-to-Use Build Outputs**: Every build produces:
-  - `root-debian-gnome-mobile.sparse.img` — Android sparse ext4 rootfs image (`PARTLABEL=linux`, auto-expands on first boot via `x-systemd.growfs`)
-  - `uboot-linux-bundle.tar.gz` — Pre-validated `Image.gz`, `initramfs.gz`, `linux.dtb`, and `cmdline.txt` ready for `zkec/uboot-sheng`
-  - `boot-linux-native.img` — Standard Android v0 native Linux boot image for quick `fastboot boot` testing
+  - `root-debian-<de>.sparse.img` — Android sparse ext4 rootfs image (`LABEL=SHENGROOT`, works on both `linux` for Dual Boot and `userdata` for Single Boot, auto-expands on first boot via `x-systemd.growfs`)
+  - `uboot-linux-bundle.tar.gz` — Pre-validated `Image.gz`, `initramfs.gz`, `linux.dtb`, and `cmdline.txt` ready for `zkec/uboot-sheng` Dual Boot
+  - `boot-linux-native.img` — Standard Android v0 native Linux boot image (`root=PARTLABEL=linux`) for quick `fastboot boot` testing
+  - `boot-linux-singleboot.img` — Standard Android v0 native Linux boot image (`root=PARTLABEL=userdata`) for Single Boot installation
 
 ## Hardware Support
 

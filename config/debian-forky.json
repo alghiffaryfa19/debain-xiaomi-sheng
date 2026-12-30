@@ -1,5 +1,5 @@
 {
-  "id": "debian-forky-gnome-mobile-sheng",
+  "id": "debian-forky-sheng",
   "device": "xiaomi-sheng",
   "soc": "sm8550",
   "distro": "debian",
@@ -20,7 +20,7 @@
     "root_fstype": "ext4",
     "root_block_bytes": 4096
   },
-  "kernel_cmdline": "root=PARTLABEL=linux androidboot.mode=charger rootwait rw console=tty0 systemd.gpt_auto=no cryptomgr.notests systemd.show_status=auto loglevel=3 udmabuf.size_limit_mb=256",
+  "kernel_cmdline": "root=PARTLABEL=linux rootwait rw console=tty0 systemd.gpt_auto=no cryptomgr.notests systemd.show_status=auto loglevel=3 udmabuf.size_limit_mb=256",
   "base_packages": [
     "systemd-sysv",
     "dbus",
@@ -28,6 +28,7 @@
     "locales",
     "tzdata",
     "ca-certificates",
+    "gnupg",
     "network-manager",
     "openssh-server",
     "kmod",
@@ -104,5 +105,26 @@
     "fonts-noto-cjk",
     "fonts-noto-color-emoji",
     "gnome-extensions-app"
+  ],
+  "denial_packages": [
+    "gdm3",
+    "xwayland",
+    "xdg-desktop-portal",
+    "xdg-desktop-portal-gtk",
+    "xdg-user-dirs",
+    "gnome-console",
+    "nautilus",
+    "loupe",
+    "papers",
+    "at-spi2-core",
+    "gnome-keyring",
+    "libpam-gnome-keyring",
+    "rtkit",
+    "power-profiles-daemon",
+    "libpam-systemd",
+    "dbus-user-session",
+    "fonts-noto",
+    "fonts-noto-cjk",
+    "fonts-noto-color-emoji"
   ]
 }

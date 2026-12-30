@@ -15,6 +15,8 @@ It builds upon the work of the following upstream projects:
 - **uboot-sheng** (`zkec/uboot-sheng`):
   Direct ABL-to-U-Boot dual-boot menu for Xiaomi Pad 6S Pro (`sheng`), GPL-3.0.
 - **GNOME Shell Mobile** (`World/MobileShell` & `alghiffaryfa19/debian-xiaomi-piano`):
-  Mobile-adapted GNOME Shell, Mutter, and GNOME Settings Daemon for Debian 14 (Forky).
+  Mobile-adapted GNOME Shell, Mutter, and GNOME Settings Daemon for Debian 14 (Forky), plus Droidloom Debian packaging scripts.
+- **Denial & Droidloom** (`denialwm/denial`, `denialwm/droidloom`):
+  Flutter-native Wayland compositor/desktop environment (`denial`) and Android Wayland runtime (`droidloom`).
 - **Linux-xiaomi-sheng** (`alghiffaryfa19/Linux-xiaomi-sheng`):
   Earlier Debian dual-boot reference for Xiaomi Pad 6S Pro.

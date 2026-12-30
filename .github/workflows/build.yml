@@ -1,8 +1,16 @@
-name: Build Debian 14 (Forky) GNOME Shell Mobile Images
+name: Build Debian 14 (Forky) Images for Xiaomi Pad 6S Pro (sheng)
 
 on:
   workflow_dispatch:
     inputs:
+      de:
+        description: "Desktop Environment ('gnome-mobile' or 'denial')"
+        required: true
+        default: "gnome-mobile"
+        type: choice
+        options:
+          - gnome-mobile
+          - denial
       packages_tag:
         description: "Release tag in alghiffaryfa19/sheng-debian-packages"
         required: true
@@ -19,13 +27,23 @@ on:
         default: "sheng"
         type: string
       autologin:
-        description: "Enable GDM3 auto-login into GNOME Shell Mobile"
+        description: "Enable GDM3 auto-login into the selected Wayland session"
         required: true
         default: "true"
         type: choice
         options:
           - "true"
           - "false"
+      enable_droidloom:
+        description: "Include Droidloom Android runtime in rootfs"
+        required: false
+        default: false
+        type: boolean
+      enable_droidloom_gapps:
+        description: "Inject LiteGapps (Android 17 / API 37) into Droidloom"
+        required: false
+        default: true
+        type: boolean
       publish_release:
         description: "Publish built images to GitHub Releases"
         required: true
@@ -40,9 +58,11 @@ permissions:
 
 jobs:
   build:
-    name: Native ARM64 Build (Debian 14 Forky + GNOME Shell Mobile)
+    name: Native ARM64 Build (Debian 14 Forky + ${{ github.event.inputs.de || 'gnome-mobile' }})
     runs-on: ubuntu-24.04-arm
-    timeout-minutes: 90
+    timeout-minutes: 120
+    env:
+      SHENG_DE: ${{ github.event.inputs.de || 'gnome-mobile' }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -56,23 +76,32 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            android-sdk-libsparse-utils ca-certificates cpio curl \
-            debootstrap dpkg-dev e2fsprogs gzip mmdebstrap python3 \
-            tar xz-utils zstd
+            android-sdk-libsparse-utils build-essential ca-certificates \
+            cpio curl debootstrap dpkg-dev e2fsprogs gnupg gzip \
+            mmdebstrap python3 tar xz-utils zstd
           curl -sSL https://deb.debian.org/debian/pool/main/d/debian-archive-keyring/debian-archive-keyring_2025.1_all.deb -o /tmp/debian-archive-keyring.deb
           sudo dpkg -i /tmp/debian-archive-keyring.deb
           rm -f /tmp/debian-archive-keyring.deb
 
+      - name: Setup Rust toolchain (for Droidloom LiteGapps builder)
+        if: github.event.inputs.enable_droidloom == 'true' && github.event.inputs.enable_droidloom_gapps != 'false'
+        run: |
+          if ! command -v rustup >/dev/null 2>&1; then
+            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain stable
+            export PATH="$HOME/.cargo/bin:$PATH"
+          fi
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+
       - name: Run pre-build sanity checks
         run: ./build.sh check
 
-      - name: Fetch sheng-debian-packages, kernel, and GNOME Shell Mobile .debs
+      - name: Fetch sheng-debian-packages, kernel, and desktop .debs
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           SHENG_PACKAGES_TAG: ${{ github.event.inputs.packages_tag || 'debian-14-deb' }}
         run: ./build.sh fetch
 
-      - name: Build local sheng-gnome-mobile .deb
+      - name: Build local desktop configuration .deb
         run: ./build.sh debs
 
       - name: Build Debian 14 (Forky) rootfs & U-Boot / sparse images
@@ -82,6 +111,8 @@ jobs:
           SHENG_PASSWORD_HASH: ${{ secrets.SHENG_PASSWORD_HASH }}
           SHENG_SSH_AUTHORIZED_KEYS: ${{ secrets.SHENG_SSH_AUTHORIZED_KEYS }}
           SHENG_AUTOLOGIN: ${{ github.event.inputs.autologin || 'true' }}
+          SHENG_ENABLE_DROIDLOOM: ${{ github.event.inputs.enable_droidloom || 'false' }}
+          SHENG_ENABLE_DROIDLOOM_GAPPS: ${{ github.event.inputs.enable_droidloom_gapps != 'false' && 'true' || 'false' }}
         run: |
           sudo -E ./build.sh rootfs
           sudo -E ./build.sh images
@@ -90,18 +121,20 @@ jobs:
       - name: Compress rootfs image for upload
         run: |
           cd out
-          zstd -T0 -12 --rm root-debian-gnome-mobile.sparse.img -o root-debian-gnome-mobile.sparse.img.zst
-          sha256sum root-debian-gnome-mobile.sparse.img.zst uboot-linux-bundle.tar.gz boot-linux-native.img > SHA256SUMS.zst
+          SPARSE="root-debian-${SHENG_DE}.sparse.img"
+          zstd -T0 -12 --rm "$SPARSE" -o "${SPARSE}.zst"
+          sha256sum "${SPARSE}.zst" uboot-linux-bundle.tar.gz boot-linux-native.img boot-linux-singleboot.img > SHA256SUMS.zst
           ls -lh
 
       - name: Upload workflow build artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: debian-forky-gnome-mobile-sheng
+          name: debian-forky-${{ env.SHENG_DE }}-sheng
           path: |
-            out/root-debian-gnome-mobile.sparse.img.zst
+            out/root-debian-*.sparse.img.zst
             out/uboot-linux-bundle.tar.gz
             out/boot-linux-native.img
+            out/boot-linux-singleboot.img
             out/SHA256SUMS
             out/SHA256SUMS.zst
           retention-days: 14
@@ -112,8 +145,9 @@ jobs:
         with:
           tag_name: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || format('build-{0}', github.run_number) }}
           files: |
-            out/root-debian-gnome-mobile.sparse.img.zst
+            out/root-debian-*.sparse.img.zst
             out/uboot-linux-bundle.tar.gz
             out/boot-linux-native.img
+            out/boot-linux-singleboot.img
             out/SHA256SUMS
             out/SHA256SUMS.zst

@@ -1,13 +1,17 @@
-# Installation Guide (Dual Boot with U-Boot)
+# Installation Guide (Dual Boot & Single Boot)
 
-This guide explains how to install **Debian 14 (Forky) + GNOME Shell Mobile** on the **Xiaomi Pad 6S Pro 12.4 (`sheng`)** alongside Android using the [`zkec/uboot-sheng`](https://github.com/zkec/uboot-sheng) direct U-Boot boot menu.
+This guide explains how to install **Debian 14 (Forky)** (GNOME Shell Mobile or Denial DE) on the **Xiaomi Pad 6S Pro 12.4 (`sheng`)** in either:
+- **Option A: Dual Boot (Recommended)** — Keeps Android alongside Debian using the [`zkec/uboot-sheng`](https://github.com/zkec/uboot-sheng) direct U-Boot boot menu.
+- **Option B: Single Boot (`userdata` partition)** — Linux-only installation using the entire `userdata` partition for maximum storage, without needing `parted` or U-Boot.
 
 > **WARNING**
-> Modifying the partition table and flashing boot images carries a risk of data loss or bricking your device if steps are skipped or performed incorrectly. **Back up all important data** before starting. Proceed at your own risk.
+> Modifying partitions and flashing boot images carries a risk of data loss or bricking your device if steps are skipped or performed incorrectly. **Back up all important data and your stock `boot.img` / `dtbo.img`** before starting. Proceed at your own risk.
 
 ---
 
-## Prerequisites
+## Option A: Dual Boot (Recommended — Keeps Android via U-Boot)
+
+### Prerequisites
 
 1. **Xiaomi Pad 6S Pro (`sheng`)** with an **unlocked bootloader**.
 2. **Android on Slot A** (`fastboot getvar current-slot` reports `a`).
@@ -16,7 +20,7 @@ This guide explains how to install **Debian 14 (Forky) + GNOME Shell Mobile** on
 5. **TWRP or another custom recovery** with ADB shell access (for resizing `userdata` and creating the `linux` partition).
 6. **A Linux PC** with `adb`, `fastboot`, `zstd`, and the [`zkec/uboot-sheng`](https://github.com/zkec/uboot-sheng) build tools installed.
 7. **Release files** from this repository's build output (`out/`):
-   - `root-debian-gnome-mobile.sparse.img` (decompress `root-debian-gnome-mobile.sparse.img.zst` with `zstd -d` first)
+   - `root-debian-<de>.sparse.img` (decompress `.zst` with `zstd -d` first)
    - `uboot-linux-bundle.tar.gz`
    - `boot-linux-native.img` *(optional, for quick RAM-boot testing)*
 
@@ -205,6 +209,54 @@ Once both **Android** and **Linux** are confirmed working from the RAM trial, in
 
 ---
 
+## Option B: Single Boot (Linux-Only on `userdata` Partition)
+
+Single Boot flashes Debian directly onto the stock `userdata` partition so Linux gets the full internal storage without repartitioning `/dev/block/sda` or building U-Boot.
+
+> **WARNING:** Flashing `userdata` **erases all Android user data and replaces Android** as the booted OS. Keep a copy of your stock HyperOS firmware (`boot.img` and `dtbo.img`, or full Fastboot ROM) if you ever want to restore Android later.
+
+### Prerequisites
+
+1. **Xiaomi Pad 6S Pro (`sheng`)** with an **unlocked bootloader**.
+2. **A PC** with `fastboot` and `zstd` installed.
+3. **Two release files** from this repository's build output (`out/`):
+   - `root-debian-<de>.sparse.img` (decompress `.zst` with `zstd -d` first — e.g. `root-debian-gnome-mobile.sparse.img` or `root-debian-denial.sparse.img`)
+   - `boot-linux-singleboot.img` *(preconfigured with `root=PARTLABEL=userdata`)*
+
+> **Note:** If you previously resized `userdata` for Dual Boot and want maximum storage for Single Boot, restore the full-size `userdata` partition in TWRP/`parted` (deleting the `linux` partition and expanding `userdata` to `100%`) before flashing.
+
+### Flashing Steps
+
+1. Power off the tablet and hold **Volume Down + Power** to enter Fastboot mode.
+2. Verify the device and active slot (note whether `current-slot` is `a` or `b`):
+   ```bash
+   fastboot getvar product       # Must be: sheng
+   fastboot getvar current-slot  # Usually: a
+   ```
+3. *(Optional)* Test-boot first or flash directly to the active slot (the commands below assume Slot **A**; replace `_a` with `_b` if your active slot is `b`):
+   ```bash
+   fastboot erase dtbo_a
+   fastboot flash boot_a boot-linux-singleboot.img
+   fastboot erase userdata
+   fastboot flash userdata root-debian-<de>.sparse.img
+   fastboot set_active a
+   fastboot reboot
+   ```
+4. The tablet will boot straight into Debian 14. On first boot, `systemd` automatically expands the ext4 filesystem (`LABEL=SHENGROOT`) to fill the entire `userdata` partition via `x-systemd.growfs`.
+
+### Returning to Stock Android (From Single Boot)
+
+Enter Fastboot (**Volume Down + Power**) and restore your stock HyperOS `boot.img` and `dtbo.img`, then format `userdata` (or flash a full HyperOS Fastboot ROM via MiFlash):
+```bash
+fastboot flash dtbo_a dtbo.img
+fastboot flash boot_a boot.img
+fastboot erase userdata
+fastboot erase metadata
+fastboot reboot
+```
+
+---
+
 ## Step 6: First Boot & Everyday Use
 
 ### Default Credentials
@@ -231,6 +283,7 @@ Every time you power on or reboot the tablet, the **U-Boot menu** appears:
 ### GNOME Shell Mobile Tips
 
 - **Mobile / Desktop Toggle**: Open Quick Settings (top-right) and toggle **Mobile mode** (`force-phone-mode@fauzan.id`) to switch between mobile-optimized and desktop layouts at any time.
+- **Workspace Auto-Reordering**: `move-workspace-to-front@ozan` is enabled by default to automatically move the active workspace to the front for smoother tablet multitasking.
 - **Display & Stylus**: The display defaults to **3048×2032 @ 120 Hz** at **200% scale**. Keep the refresh rate at 120 Hz (or lower) if you use the Xiaomi Focus Pen — stylus input does not work at 144 Hz.
 
 ### Fingerprint Enrollment

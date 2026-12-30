@@ -1,2 +1,4 @@
-# /etc/fstab: static file system information for Xiaomi Pad 6S Pro (sheng) dual-boot
-PARTLABEL=linux  /  ext4  defaults,noatime,x-systemd.growfs,errors=remount-ro  0 1
+# /etc/fstab: static file system information for Xiaomi Pad 6S Pro (sheng)
+# Uses filesystem LABEL=SHENGROOT so the same rootfs image works for both
+# Dual Boot (PARTLABEL=linux) and Single Boot (PARTLABEL=userdata).
+LABEL=SHENGROOT  /  ext4  defaults,noatime,x-systemd.growfs,errors=remount-ro  0 1

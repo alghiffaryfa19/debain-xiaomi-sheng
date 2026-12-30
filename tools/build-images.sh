@@ -1,18 +1,23 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: MIT
 # Build release artifacts in out/:
-#   1. root-debian-gnome-mobile.sparse.img  (Android sparse ext4 for `fastboot flash linux`)
-#   2. uboot-linux-bundle.tar.gz            (Image.gz, initramfs.gz, linux.dtb, cmdline.txt for zkec/uboot-sheng)
-#   3. boot-linux-native.img                (Android v0 boot image for direct `fastboot boot` testing)
-#   4. SHA256SUMS
+#   1. root-debian-<de>.sparse.img  (Android sparse ext4 for `fastboot flash linux` or `userdata`)
+#   2. uboot-linux-bundle.tar.gz    (Image.gz, initramfs.gz, linux.dtb, cmdline.txt for zkec/uboot-sheng)
+#   3. boot-linux-native.img        (Android v0 boot image for Dual Boot / `fastboot boot` testing)
+#   4. boot-linux-singleboot.img    (Android v0 boot image for Single Boot on `userdata`)
+#   5. SHA256SUMS
 set -euo pipefail
 
 ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 ROOTFS_DIR="${ROOTFS_DIR:-$ROOT/build/rootfs}"
 OUT_DIR="${OUT_DIR:-$ROOT/out}"
 
+ENV_SHENG_DE="${SHENG_DE:-}"
 source "$ROOT/config/defaults.env"
+[[ -n "$ENV_SHENG_DE" ]] && SHENG_DE="$ENV_SHENG_DE"
+
 HEADROOM_MIB="${SHENG_ROOT_HEADROOM_MIB:-1536}"
+ROOT_SPARSE_NAME="root-debian-${SHENG_DE}.sparse.img"
 
 for tool in mke2fs img2simg gzip cpio tar sha256sum python3; do
     command -v "$tool" >/dev/null || { echo "ERROR: Missing required tool: $tool" >&2; exit 1; }
@@ -66,78 +71,90 @@ python3 "$ROOT/tools/check-uboot-bundle.py" "$BUNDLE_DIR"
 tar -C "$BUNDLE_DIR" -czf "$OUT_DIR/uboot-linux-bundle.tar.gz" Image.gz initramfs.gz linux.dtb cmdline.txt
 echo "[images] Created $OUT_DIR/uboot-linux-bundle.tar.gz"
 
-# 3. Build Android v0 native Linux boot image (optional fastboot boot testing / extract_linux.py)
-python3 - "$BUNDLE_DIR" "$OUT_DIR/boot-linux-native.img" <<'PY'
+# 3. Build Android v0 native Linux boot images:
+#    - boot-linux-native.img     (Dual Boot: root=PARTLABEL=linux)
+#    - boot-linux-singleboot.img (Single Boot: root=PARTLABEL=userdata)
+python3 - "$BUNDLE_DIR" "$OUT_DIR/boot-linux-native.img" "$OUT_DIR/boot-linux-singleboot.img" <<'PY'
 import hashlib, pathlib, struct, sys
 
 bundle = pathlib.Path(sys.argv[1])
-out_path = pathlib.Path(sys.argv[2])
+dual_out = pathlib.Path(sys.argv[2])
+single_out = pathlib.Path(sys.argv[3])
 
 kernel = (bundle / "Image.gz").read_bytes() + (bundle / "linux.dtb").read_bytes()
 ramdisk = (bundle / "initramfs.gz").read_bytes()
-cmdline = (bundle / "cmdline.txt").read_text().strip().encode("ascii")
+dual_cmdline = (bundle / "cmdline.txt").read_text().strip()
+if "root=PARTLABEL=linux" in dual_cmdline:
+    single_cmdline = dual_cmdline.replace("root=PARTLABEL=linux", "root=PARTLABEL=userdata", 1)
+else:
+    single_cmdline = f"root=PARTLABEL=userdata {dual_cmdline}"
 
-page = 4096
-base = 0x00000000
-kernel_addr = base + 0x00008000
-ramdisk_addr = base + 0x01000000
-second_addr = base + 0x00F00000
-tags_addr = base + 0x01E00000
+def build_v0_boot(out_path: pathlib.Path, cmdline_str: str) -> None:
+    cmdline = cmdline_str.encode("ascii")
+    page = 4096
+    base = 0x00000000
+    kernel_addr = base + 0x00008000
+    ramdisk_addr = base + 0x01000000
+    second_addr = base + 0x00F00000
+    tags_addr = base + 0x01E00000
 
-if len(cmdline) > 512 + 1024 - 1:
-    raise ValueError("cmdline exceeds Android boot v0 limit")
-cmd_main = cmdline[:512].ljust(512, b"\x00")
-cmd_extra = cmdline[512:].ljust(1024, b"\x00")
+    if len(cmdline) > 512 + 1024 - 1:
+        raise ValueError("cmdline exceeds Android boot v0 limit")
+    cmd_main = cmdline[:512].ljust(512, b"\x00")
+    cmd_extra = cmdline[512:].ljust(1024, b"\x00")
 
-h = hashlib.sha1()
-for blob in (kernel, ramdisk):
-    h.update(blob)
-    h.update(struct.pack("<I", len(blob)))
-h.update(struct.pack("<I", 0))  # second_size
-boot_id = h.digest().ljust(32, b"\x00")
+    h = hashlib.sha1()
+    for blob in (kernel, ramdisk):
+        h.update(blob)
+        h.update(struct.pack("<I", len(blob)))
+    h.update(struct.pack("<I", 0))  # second_size
+    boot_id = h.digest().ljust(32, b"\x00")
 
-header = struct.pack(
-    "<8s10I16s512s32s1024s",
-    b"ANDROID!",
-    len(kernel), kernel_addr,
-    len(ramdisk), ramdisk_addr,
-    0, second_addr,
-    tags_addr, page,
-    0,  # header_version = 0
-    0,  # os_version
-    b"",  # name
-    cmd_main,
-    boot_id,
-    cmd_extra,
-)
-header = header.ljust(page, b"\x00")
+    header = struct.pack(
+        "<8s10I16s512s32s1024s",
+        b"ANDROID!",
+        len(kernel), kernel_addr,
+        len(ramdisk), ramdisk_addr,
+        0, second_addr,
+        tags_addr, page,
+        0,  # header_version = 0
+        0,  # os_version
+        b"",  # name
+        cmd_main,
+        boot_id,
+        cmd_extra,
+    )
+    header = header.ljust(page, b"\x00")
 
-def pad(data: bytes) -> bytes:
-    rem = len(data) % page
-    return data if rem == 0 else data + b"\x00" * (page - rem)
+    def pad(data: bytes) -> bytes:
+        rem = len(data) % page
+        return data if rem == 0 else data + b"\x00" * (page - rem)
 
-out_path.write_bytes(header + pad(kernel) + pad(ramdisk))
-print(f"[images] Created {out_path} ({out_path.stat().st_size / 1048576:.2f} MiB)")
+    out_path.write_bytes(header + pad(kernel) + pad(ramdisk))
+    print(f"[images] Created {out_path} ({out_path.stat().st_size / 1048576:.2f} MiB)")
+
+build_v0_boot(dual_out, dual_cmdline)
+build_v0_boot(single_out, single_cmdline)
 PY
 
 # 4. Build Root ext4 image (4096-byte block size, label SHENGROOT) & convert to Android sparse image
 USED_MIB="$(du -sm "$ROOTFS_DIR" | awk '{print $1}')"
 TOTAL_MIB=$(( ((USED_MIB + HEADROOM_MIB + 63) / 64) * 64 ))
-ROOT_RAW="$OUT_DIR/root-debian-gnome-mobile.ext4.img"
+ROOT_RAW="$OUT_DIR/root-debian-${SHENG_DE}.ext4.img"
 
 echo "[images] Packing rootfs (${USED_MIB} MiB used -> ${TOTAL_MIB} MiB ext4 image)..."
 rm -f "$ROOT_RAW"
 truncate -s "${TOTAL_MIB}M" "$ROOT_RAW"
 mke2fs -t ext4 -b 4096 -L SHENGROOT -d "$ROOTFS_DIR" -F "$ROOT_RAW"
 
-echo "[images] Converting rootfs to Android sparse image..."
-img2simg -s "$ROOT_RAW" "$OUT_DIR/root-debian-gnome-mobile.sparse.img"
+echo "[images] Converting rootfs to Android sparse image (${ROOT_SPARSE_NAME})..."
+img2simg -s "$ROOT_RAW" "$OUT_DIR/$ROOT_SPARSE_NAME"
 rm -f "$ROOT_RAW"
 
 # 5. Generate SHA256SUMS
 (
     cd "$OUT_DIR"
-    sha256sum root-debian-gnome-mobile.sparse.img uboot-linux-bundle.tar.gz boot-linux-native.img > SHA256SUMS
+    sha256sum "$ROOT_SPARSE_NAME" uboot-linux-bundle.tar.gz boot-linux-native.img boot-linux-singleboot.img > SHA256SUMS
 )
 
 echo "[images] Release artifacts ready in $OUT_DIR:"

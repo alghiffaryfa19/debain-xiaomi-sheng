@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: MIT
-# Master build entrypoint for Debian 14 (Forky) + GNOME Shell Mobile on Xiaomi Pad 6S Pro (sheng).
+# Master build entrypoint for Debian 14 (Forky) on Xiaomi Pad 6S Pro (sheng).
 set -euo pipefail
 
 ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
@@ -12,24 +12,28 @@ Usage: ./build.sh <command> [options]
 
 Commands:
   fetch       Download device-specific packages & kernel from sheng-debian-packages
-              and GNOME Shell Mobile 51 .deb packages into build/debs/
-  debs        Build local sheng-gnome-mobile .deb package into build/debs/
-  rootfs      Assemble Debian 14 (Forky) arm64 + GNOME Shell Mobile rootfs (requires root/sudo)
-  images      Build root-debian-gnome-mobile.sparse.img, uboot-linux-bundle.tar.gz,
+              (and GNOME Shell Mobile 51 .debs when --de gnome-mobile) into build/debs/
+  debs        Build local desktop configuration .deb packages into build/debs/
+  droidloom   Build Droidloom Android runtime .deb packages (--no-gapps by default)
+  rootfs      Assemble Debian 14 (Forky) arm64 rootfs (requires root/sudo)
+  images      Build root-debian-<de>.sparse.img, uboot-linux-bundle.tar.gz,
               boot-linux-native.img, and SHA256SUMS in out/
   all         Run fetch -> debs -> rootfs -> images
   check       Run bash/python syntax and JSON configuration checks
   clean       Remove build/ and out/ directories
 
-Options (for rootfs / all):
-  --user <username>         Override SHENG_USER (default: sheng)
-  --password <pass>         Override SHENG_PASSWORD (default: sheng)
-  --password-hash <hash>    Override SHENG_PASSWORD_HASH (takes precedence over --password)
-  --hostname <name>         Override SHENG_HOSTNAME (default: xiaomi-sheng)
-  --locale <locale>         Override SHENG_LOCALE (default: en_US.UTF-8)
-  --timezone <tz>           Override SHENG_TIMEZONE (default: UTC)
-  --autologin <true|false>  Override SHENG_AUTOLOGIN (default: true)
-  --packages-tag <tag>      Override SHENG_PACKAGES_TAG (default: debian-14-deb)
+Options (for fetch / debs / rootfs / images / all):
+  --de <gnome-mobile|denial>            Desktop environment (default: gnome-mobile)
+  --user <username>                     Override SHENG_USER (default: sheng)
+  --password <pass>                     Override SHENG_PASSWORD (default: sheng)
+  --password-hash <hash>                Override SHENG_PASSWORD_HASH (takes precedence over --password)
+  --hostname <name>                     Override SHENG_HOSTNAME (default: xiaomi-sheng)
+  --locale <locale>                     Override SHENG_LOCALE (default: en_US.UTF-8)
+  --timezone <tz>                       Override SHENG_TIMEZONE (default: UTC)
+  --autologin <true|false>              Override SHENG_AUTOLOGIN (default: true)
+  --packages-tag <tag>                  Override SHENG_PACKAGES_TAG (default: debian-14-deb)
+  --enable-droidloom <true|false>       Include Droidloom Android runtime in rootfs (default: false)
+  --enable-droidloom-gapps <true|false> Inject LiteGapps when Droidloom is enabled (default: true)
 EOF
 }
 
@@ -38,18 +42,26 @@ shift || true
 
 while [[ $# -gt 0 ]]; do
     case "$1" in
-        --user)          export SHENG_USER="$2"; shift 2 ;;
-        --password)      export SHENG_PASSWORD="$2"; shift 2 ;;
-        --password-hash) export SHENG_PASSWORD_HASH="$2"; shift 2 ;;
-        --hostname)      export SHENG_HOSTNAME="$2"; shift 2 ;;
-        --locale)        export SHENG_LOCALE="$2"; shift 2 ;;
-        --timezone)      export SHENG_TIMEZONE="$2"; shift 2 ;;
-        --autologin)     export SHENG_AUTOLOGIN="$2"; shift 2 ;;
-        --packages-tag)  export SHENG_PACKAGES_TAG="$2"; shift 2 ;;
-        -h|--help)       usage; exit 0 ;;
+        --de)                     export SHENG_DE="$2"; shift 2 ;;
+        --user)                   export SHENG_USER="$2"; shift 2 ;;
+        --password)               export SHENG_PASSWORD="$2"; shift 2 ;;
+        --password-hash)          export SHENG_PASSWORD_HASH="$2"; shift 2 ;;
+        --hostname)               export SHENG_HOSTNAME="$2"; shift 2 ;;
+        --locale)                 export SHENG_LOCALE="$2"; shift 2 ;;
+        --timezone)               export SHENG_TIMEZONE="$2"; shift 2 ;;
+        --autologin)              export SHENG_AUTOLOGIN="$2"; shift 2 ;;
+        --packages-tag)           export SHENG_PACKAGES_TAG="$2"; shift 2 ;;
+        --enable-droidloom)       export SHENG_ENABLE_DROIDLOOM="$2"; shift 2 ;;
+        --enable-droidloom-gapps) export SHENG_ENABLE_DROIDLOOM_GAPPS="$2"; shift 2 ;;
+        -h|--help)                usage; exit 0 ;;
         *) echo "Unknown option: $1" >&2; usage; exit 1 ;;
     esac
 done
+
+case "${SHENG_DE:-gnome-mobile}" in
+    gnome-mobile|denial) ;;
+    *) echo "ERROR: Invalid --de '${SHENG_DE}' (expected: gnome-mobile|denial)" >&2; exit 1 ;;
+esac
 
 run_check() {
     echo "[check] 1. Checking bash script syntax..."
@@ -62,7 +74,7 @@ run_check() {
 
     echo "[check] 3. Validating JSON configuration files..."
     for jf in "$ROOT"/config/*.json \
-              "$ROOT"/packages/sheng-gnome-mobile/usr/share/gnome-shell/extensions/force-phone-mode@fauzan.id/metadata.json; do
+              "$ROOT"/packages/sheng-gnome-mobile/usr/share/gnome-shell/extensions/*/metadata.json; do
         python3 -c "import json, sys; json.load(open(sys.argv[1]))" "$jf"
     done
 
@@ -70,10 +82,11 @@ run_check() {
 }
 
 case "$CMD" in
-    fetch)  python3 "$ROOT/tools/fetch-debs.py" ;;
-    debs)   "$ROOT/tools/build-local-debs.sh" ;;
-    rootfs) "$ROOT/tools/build-rootfs.sh" ;;
-    images) "$ROOT/tools/build-images.sh" ;;
+    fetch)     python3 "$ROOT/tools/fetch-debs.py" ;;
+    debs)      "$ROOT/tools/build-local-debs.sh" ;;
+    droidloom) "$ROOT/tools/build-droidloom-debs.sh" --no-gapps ;;
+    rootfs)    "$ROOT/tools/build-rootfs.sh" ;;
+    images)    "$ROOT/tools/build-images.sh" ;;
     all)
         python3 "$ROOT/tools/fetch-debs.py"
         "$ROOT/tools/build-local-debs.sh"
