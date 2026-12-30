@@ -40,11 +40,17 @@ cp -f "$DL_DEBS"/droidloom-base_*.deb \
 echo "[25-install-droidloom] Installing droidloom-base, droidloom-image, droidloom-runtime..."
 chroot "$ROOTFS" /bin/bash -e <<'CHROOT_EOF'
 export DEBIAN_FRONTEND=noninteractive
-apt-get update
-apt-get install -y --no-install-recommends \
-    -o Dpkg::Options::="--force-confdef" \
-    -o Dpkg::Options::="--force-confold" \
-    /tmp/droidloom-debs/*.deb || apt-get -f install -y
+for attempt in 1 2 3; do
+    apt-get update && \
+    (apt-get install -y --no-install-recommends \
+        -o Acquire::Retries=5 \
+        -o Dpkg::Options::="--force-confdef" \
+        -o Dpkg::Options::="--force-confold" \
+        /tmp/droidloom-debs/*.deb || apt-get -f install -y -o Acquire::Retries=5) && break
+    if [ "$attempt" -eq 3 ]; then exit 1; fi
+    echo "[25-install-droidloom] apt-get failed (attempt $attempt/3), retrying in 5s..." >&2
+    sleep 5
+done
 rm -rf /tmp/droidloom-debs
 CHROOT_EOF
 

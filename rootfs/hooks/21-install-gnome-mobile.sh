@@ -40,13 +40,19 @@ cp -f "$DEBS_DIR/gsd-mobile.deb" \
 echo "[21-install-gnome-mobile] Installing GNOME Shell Mobile 51 packages..."
 chroot "$ROOTFS" /bin/bash -e -s -- "${GNOME_PKGS[@]}" <<'CHROOT_EOF'
 export DEBIAN_FRONTEND=noninteractive
-apt-get update
-apt-get install -y --no-install-recommends "$@"
-apt-get install -y --no-install-recommends --allow-downgrades \
-    -o Dpkg::Options::="--force-confdef" \
-    -o Dpkg::Options::="--force-confold" \
-    -o Dpkg::Options::="--force-overwrite" \
-    /tmp/gnome-mobile-debs/*.deb
+for attempt in 1 2 3; do
+    apt-get update && \
+    apt-get install -y --no-install-recommends -o Acquire::Retries=5 "$@" && \
+    apt-get install -y --no-install-recommends --allow-downgrades \
+        -o Acquire::Retries=5 \
+        -o Dpkg::Options::="--force-confdef" \
+        -o Dpkg::Options::="--force-confold" \
+        -o Dpkg::Options::="--force-overwrite" \
+        /tmp/gnome-mobile-debs/*.deb && break
+    if [ "$attempt" -eq 3 ]; then exit 1; fi
+    echo "[21-install-gnome-mobile] apt-get failed (attempt $attempt/3), retrying in 5s..." >&2
+    sleep 5
+done
 rm -rf /tmp/gnome-mobile-debs
 CHROOT_EOF
 

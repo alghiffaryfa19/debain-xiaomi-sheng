@@ -52,8 +52,13 @@ EOF
 echo "[22-install-denial] Installing Denial desktop dependencies, denial, and denial-flutter-engine..."
 chroot "$ROOTFS" /bin/bash -e -s -- "${DENIAL_PKGS[@]}" <<'CHROOT_EOF'
 export DEBIAN_FRONTEND=noninteractive
-apt-get update
-apt-get install -y --no-install-recommends "$@" denial
+for attempt in 1 2 3; do
+    apt-get update && \
+    apt-get install -y --no-install-recommends -o Acquire::Retries=5 "$@" denial && break
+    if [ "$attempt" -eq 3 ]; then exit 1; fi
+    echo "[22-install-denial] apt-get failed (attempt $attempt/3), retrying in 5s..." >&2
+    sleep 5
+done
 CHROOT_EOF
 
 # Ensure GDM3 waits briefly for the native Adreno/DPU KMS card before starting

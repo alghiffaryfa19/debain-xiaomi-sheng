@@ -364,7 +364,7 @@ build_gapps_deb() {
     local after_pkgs="${WORK_DIR}/chroot-pkgs-after.txt"
     chroot "$CHROOT_DIR" dpkg-query -W -f='${Package}\n' | sort -u > "$before_pkgs"
     if (( ${#to_install[@]} > 0 )); then
-      DEBIAN_FRONTEND=noninteractive chroot "$CHROOT_DIR" apt-get install -y --no-install-recommends "${to_install[@]}"
+      DEBIAN_FRONTEND=noninteractive chroot "$CHROOT_DIR" apt-get install -y --no-install-recommends -o Acquire::Retries=5 "${to_install[@]}"
     fi
     chroot "$CHROOT_DIR" dpkg-query -W -f='${Package}\n' | sort -u > "$after_pkgs"
     mapfile -t newly_installed < <(comm -13 "$before_pkgs" "$after_pkgs")

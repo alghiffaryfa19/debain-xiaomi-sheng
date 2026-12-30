@@ -27,12 +27,18 @@ cp -f "${DEBS[@]}" "$ROOTFS/tmp/sheng-debs/"
 
 chroot "$ROOTFS" /bin/bash -e <<'CHROOT_EOF'
 export DEBIAN_FRONTEND=noninteractive
-apt-get update
-apt-get install -y --no-install-recommends --allow-downgrades \
-    -o Dpkg::Options::="--force-confdef" \
-    -o Dpkg::Options::="--force-confold" \
-    -o Dpkg::Options::="--force-overwrite" \
-    /tmp/sheng-debs/*.deb
+for attempt in 1 2 3; do
+    apt-get update && \
+    apt-get install -y --no-install-recommends --allow-downgrades \
+        -o Acquire::Retries=5 \
+        -o Dpkg::Options::="--force-confdef" \
+        -o Dpkg::Options::="--force-confold" \
+        -o Dpkg::Options::="--force-overwrite" \
+        /tmp/sheng-debs/*.deb && break
+    if [ "$attempt" -eq 3 ]; then exit 1; fi
+    echo "[20-install-debs] apt-get failed (attempt $attempt/3), retrying in 5s..." >&2
+    sleep 5
+done
 rm -rf /tmp/sheng-debs
 CHROOT_EOF
 
