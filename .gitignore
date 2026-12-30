@@ -1,0 +1,9 @@
+build/
+out/
+*.img
+*.img.zst
+*.tar.gz
+*.deb
+__pycache__/
+*.pyc
+.DS_Store

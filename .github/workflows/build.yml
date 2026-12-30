@@ -1,0 +1,119 @@
+name: Build Debian 14 (Forky) GNOME Shell Mobile Images
+
+on:
+  workflow_dispatch:
+    inputs:
+      packages_tag:
+        description: "Release tag in alghiffaryfa19/sheng-debian-packages"
+        required: true
+        default: "debian-14-deb"
+        type: string
+      username:
+        description: "Default Linux username"
+        required: true
+        default: "sheng"
+        type: string
+      password:
+        description: "Default Linux password (used if SHENG_PASSWORD_HASH secret is unset)"
+        required: true
+        default: "sheng"
+        type: string
+      autologin:
+        description: "Enable GDM3 auto-login into GNOME Shell Mobile"
+        required: true
+        default: "true"
+        type: choice
+        options:
+          - "true"
+          - "false"
+      publish_release:
+        description: "Publish built images to GitHub Releases"
+        required: true
+        default: "false"
+        type: boolean
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: Native ARM64 Build (Debian 14 Forky + GNOME Shell Mobile)
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 90
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Free runner disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL || true
+          df -h
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            android-sdk-libsparse-utils ca-certificates cpio curl \
+            debootstrap dpkg-dev e2fsprogs gzip mmdebstrap python3 \
+            tar xz-utils zstd
+          curl -sSL https://deb.debian.org/debian/pool/main/d/debian-archive-keyring/debian-archive-keyring_2025.1_all.deb -o /tmp/debian-archive-keyring.deb
+          sudo dpkg -i /tmp/debian-archive-keyring.deb
+          rm -f /tmp/debian-archive-keyring.deb
+
+      - name: Run pre-build sanity checks
+        run: ./build.sh check
+
+      - name: Fetch sheng-debian-packages, kernel, and GNOME Shell Mobile .debs
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          SHENG_PACKAGES_TAG: ${{ github.event.inputs.packages_tag || 'debian-14-deb' }}
+        run: ./build.sh fetch
+
+      - name: Build local sheng-gnome-mobile .deb
+        run: ./build.sh debs
+
+      - name: Build Debian 14 (Forky) rootfs & U-Boot / sparse images
+        env:
+          SHENG_USER: ${{ secrets.SHENG_USER || github.event.inputs.username || 'sheng' }}
+          SHENG_PASSWORD: ${{ secrets.SHENG_PASSWORD || github.event.inputs.password || 'sheng' }}
+          SHENG_PASSWORD_HASH: ${{ secrets.SHENG_PASSWORD_HASH }}
+          SHENG_SSH_AUTHORIZED_KEYS: ${{ secrets.SHENG_SSH_AUTHORIZED_KEYS }}
+          SHENG_AUTOLOGIN: ${{ github.event.inputs.autologin || 'true' }}
+        run: |
+          sudo -E ./build.sh rootfs
+          sudo -E ./build.sh images
+          sudo chown -R "$(id -u):$(id -g)" out
+
+      - name: Compress rootfs image for upload
+        run: |
+          cd out
+          zstd -T0 -12 --rm root-debian-gnome-mobile.sparse.img -o root-debian-gnome-mobile.sparse.img.zst
+          sha256sum root-debian-gnome-mobile.sparse.img.zst uboot-linux-bundle.tar.gz boot-linux-native.img > SHA256SUMS.zst
+          ls -lh
+
+      - name: Upload workflow build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: debian-forky-gnome-mobile-sheng
+          path: |
+            out/root-debian-gnome-mobile.sparse.img.zst
+            out/uboot-linux-bundle.tar.gz
+            out/boot-linux-native.img
+            out/SHA256SUMS
+            out/SHA256SUMS.zst
+          retention-days: 14
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v') || github.event.inputs.publish_release == 'true'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || format('build-{0}', github.run_number) }}
+          files: |
+            out/root-debian-gnome-mobile.sparse.img.zst
+            out/uboot-linux-bundle.tar.gz
+            out/boot-linux-native.img
+            out/SHA256SUMS
+            out/SHA256SUMS.zst

@@ -1,0 +1,2 @@
+# /etc/fstab: static file system information for Xiaomi Pad 6S Pro (sheng) dual-boot
+PARTLABEL=linux  /  ext4  defaults,noatime,x-systemd.growfs,errors=remount-ro  0 1

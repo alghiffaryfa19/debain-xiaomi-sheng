@@ -1,0 +1,16 @@
+name: Syntax & Config Check
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  check:
+    name: Validate scripts and JSON configs
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run ./build.sh check
+        run: ./build.sh check

@@ -1,0 +1,9 @@
+# Prevent stock Debian updates from overwriting GNOME Shell Mobile 51
+# or Xiaomi Pad 6S Pro patched libcamera / PipeWire packages.
+Package: gnome-shell mutter gnome-settings-daemon
+Pin: version 51.1+mobile*
+Pin-Priority: 1001
+
+Package: libcamera0.8 libcamera-ipa libcamera-tools libcamera-v4l2 gstreamer1.0-libcamera pipewire-plugin-libcamera
+Pin: version *sheng*
+Pin-Priority: 1001

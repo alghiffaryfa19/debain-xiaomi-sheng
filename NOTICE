@@ -1,0 +1,20 @@
+# Third-Party Notices & Attributions
+
+This repository contains Debian 14 (Forky) + GNOME Shell Mobile integration and
+image-building scripts for the Xiaomi Pad 6S Pro 12.4 (`sheng`, Qualcomm SM8550).
+It builds upon the work of the following upstream projects:
+
+- **sheng-debian-packages** (`alghiffaryfa19/sheng-debian-packages`):
+  Mainline SM8550 Linux kernel (`linux-image-sm8550`), firmware, ALSA UCM2,
+  sensors, patched `libcamera`, Qualcomm Iris VA-API, fingerprint (`FPC1553`),
+  keyboard helper, MiPPS auth, stylus status, and device support `.deb` packages.
+- **sheng-fedora-packages** (`mumuxiao722/sheng-fedora-packages`):
+  Upstream packaging and hardware integration for Xiaomi Pad 6S Pro (`sheng`).
+- **sm8550-mainline** (`ianchb/sm8550-mainline`):
+  Mainline Linux kernel tree and hardware drivers for Xiaomi Pad 6S Pro.
+- **uboot-sheng** (`zkec/uboot-sheng`):
+  Direct ABL-to-U-Boot dual-boot menu for Xiaomi Pad 6S Pro (`sheng`), GPL-3.0.
+- **GNOME Shell Mobile** (`World/MobileShell` & `alghiffaryfa19/debian-xiaomi-piano`):
+  Mobile-adapted GNOME Shell, Mutter, and GNOME Settings Daemon for Debian 14 (Forky).
+- **Linux-xiaomi-sheng** (`alghiffaryfa19/Linux-xiaomi-sheng`):
+  Earlier Debian dual-boot reference for Xiaomi Pad 6S Pro.
