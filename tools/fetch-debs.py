@@ -114,6 +114,27 @@ def fetch_sheng_packages(repo: str, tag: str, out_dir: pathlib.Path, include_dev
     return downloaded
 
 
+def fetch_sheng_gnome_fix(out_dir: pathlib.Path) -> str:
+    api_url = "https://api.github.com/repos/mumuxiao722/sheng-gnome-fix/releases/latest"
+    print("[fetch] Querying latest release of mumuxiao722/sheng-gnome-fix...")
+    req = urllib.request.Request(api_url, headers=github_headers())
+    with urllib.request.urlopen(req, timeout=60) as resp:
+        release = json.loads(resp.read().decode())
+    for asset in release.get("assets", []):
+        name = asset.get("name", "")
+        url = asset.get("browser_download_url", "")
+        if name.startswith("sheng-gnome-fix_") and name.endswith(".deb") and url:
+            dest = out_dir / name
+            expected_size = asset.get("size")
+            if dest.is_file() and expected_size is not None and dest.stat().st_size == expected_size:
+                print(f"  [cached] {name}")
+            else:
+                print(f"  [download] {name}")
+                download_file(url, dest)
+            return name
+    raise RuntimeError("No sheng-gnome-fix_*.deb asset found in mumuxiao722/sheng-gnome-fix latest release")
+
+
 def fetch_gnome_mobile(base_url: str, out_dir: pathlib.Path) -> list[str]:
     base_url = base_url.rstrip("/")
     print(f"[fetch] Fetching GNOME Shell Mobile 51 packages from {base_url}...")
@@ -126,6 +147,7 @@ def fetch_gnome_mobile(base_url: str, out_dir: pathlib.Path) -> list[str]:
             print(f"  [download] {name}")
             download_file(f"{base_url}/{name}", dest)
         downloaded.append(name)
+    downloaded.append(fetch_sheng_gnome_fix(out_dir))
     return downloaded
 
 

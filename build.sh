@@ -14,6 +14,7 @@ Commands:
   fetch       Download device-specific packages & kernel from sheng-debian-packages
               (and GNOME Shell Mobile 51 .debs when --de gnome-mobile) into build/debs/
   debs        Build local desktop configuration .deb packages into build/debs/
+  denial-apps Build native Denial apps (Calculator, Clock, Files, Gallery) .deb package
   droidloom   Build Droidloom Android runtime .deb packages (--no-gapps by default)
   rootfs      Bootstrap base CLI rootfs (and optionally install DE + Droidloom)
   extend      Extend a prebuilt CLI rootfs tarball (--base-tar) with DE and/or Droidloom
@@ -89,8 +90,9 @@ run_check() {
 
 case "$CMD" in
     fetch)     python3 "$ROOT/tools/fetch-debs.py" ;;
-    debs)      "$ROOT/tools/build-local-debs.sh" ;;
-    droidloom) "$ROOT/tools/build-droidloom-debs.sh" --no-gapps ;;
+    debs)        "$ROOT/tools/build-local-debs.sh" ;;
+    denial-apps) "$ROOT/tools/build-denial-apps-deb.sh" ;;
+    droidloom)   "$ROOT/tools/build-droidloom-debs.sh" --no-gapps ;;
     rootfs)    "$ROOT/tools/build-rootfs.sh" ;;
     extend)    "$ROOT/tools/extend-rootfs.sh" ;;
     images)    "$ROOT/tools/build-images.sh" ;;

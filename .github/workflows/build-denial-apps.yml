@@ -1,0 +1,66 @@
+name: Build Denial Apps (.deb) for Debian 14 (Forky)
+
+on:
+  workflow_dispatch:
+    inputs:
+      publish_release:
+        description: "Publish denial-apps .deb to GitHub Release tag 'denial-apps'"
+        required: true
+        default: true
+        type: boolean
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: Build denial-apps (arm64 .deb)
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 90
+    container:
+      image: debian:forky
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Rust & GPUI build dependencies
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends \
+            build-essential ca-certificates clang cmake curl dpkg-dev git \
+            libasound2-dev libclang-dev libdbus-1-dev libfontconfig-dev \
+            libfreetype-dev libgstreamer-plugins-base1.0-dev libgstreamer1.0-dev \
+            libpipewire-0.3-dev libsqlite3-dev libssl-dev libvulkan-dev \
+            libwayland-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev \
+            libxcb1-dev libxkbcommon-dev pkg-config
+          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain stable
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+
+      - name: Build denial-apps Debian package
+        run: ./build.sh denial-apps
+
+      - name: Upload denial-apps .deb artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: denial-apps-deb
+          path: build/denial-apps-debs/*.deb
+          retention-days: 14
+
+      - name: Publish denial-apps .deb to GitHub Release
+        if: github.event.inputs.publish_release == 'true'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: denial-apps
+          name: "Denial Apps (Debian 14 Forky arm64)"
+          body: |
+            Standalone Debian 14 (`forky`) `arm64` package for native Denial GPUI apps
+            (**Calculator**, **Clock** + `denial-clockd`/`denial-clock-wake`, **Files**, **Gallery**).
+
+            Install directly on your tablet without reinstalling the rootfs:
+            ```bash
+            sudo apt update
+            sudo apt install ./denial-apps_*_arm64.deb
+            sudo systemctl enable --now denial-clock-wake.service
+            systemctl --user enable --now denial-clockd.service
+            ```
+          files: build/denial-apps-debs/*.deb

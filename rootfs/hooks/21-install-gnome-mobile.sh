@@ -36,6 +36,11 @@ cp -f "$DEBS_DIR/gsd-mobile.deb" \
       "$DEBS_DIR/gnome-shell-mobile.deb" \
       "$DEBS_DIR/sheng-gnome-mobile_1.0.0-1_all.deb" \
       "$ROOTFS/tmp/gnome-mobile-debs/"
+shopt -s nullglob
+for gfix in "$DEBS_DIR"/sheng-gnome-fix_*.deb; do
+    cp -f "$gfix" "$ROOTFS/tmp/gnome-mobile-debs/"
+done
+shopt -u nullglob
 
 echo "[21-install-gnome-mobile] Installing GNOME Shell Mobile 51 packages..."
 chroot "$ROOTFS" /bin/bash -e -s -- "${GNOME_PKGS[@]}" <<'CHROOT_EOF'

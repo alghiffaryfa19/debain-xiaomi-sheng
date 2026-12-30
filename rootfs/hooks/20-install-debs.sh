@@ -11,7 +11,7 @@ DEBS=()
 for f in "$DEBS_DIR"/*.deb; do
     base="$(basename "$f")"
     case "$base" in
-        gsd-mobile.deb|mutter-mobile.deb|gnome-shell-mobile.deb|sheng-gnome-mobile_*.deb)
+        gsd-mobile.deb|mutter-mobile.deb|gnome-shell-mobile.deb|sheng-gnome-mobile_*.deb|sheng-gnome-fix_*.deb)
             continue
             ;;
     esac

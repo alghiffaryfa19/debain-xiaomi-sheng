@@ -1,0 +1,4 @@
+# Xiaomi Focus Pen (0005:0022:4D80) exposes a Bluetooth HID input named "Xiaomi Focus Pen"
+# whose only key is KEY_KPPLUS (78), causing spurious '+' key repeats in text fields.
+# Actual stylus drawing, hover, tilt, and pressure use NVTCapacitivePenM80p / NVTCapacitivePenP81c.
+ACTION=="add|change", SUBSYSTEM=="input", KERNEL=="event*", ATTRS{name}=="Xiaomi Focus Pen", ENV{LIBINPUT_IGNORE_DEVICE}="1"

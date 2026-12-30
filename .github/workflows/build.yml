@@ -139,10 +139,44 @@ jobs:
           path: build/droidloom-debs/*.deb
           retention-days: 1
 
+  # Stage 1C: Build native denial-apps (Calculator, Clock, Files, Gallery) once in parallel
+  denial-apps-deb:
+    name: "Stage 1: Build Denial Apps DEB"
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 90
+    container:
+      image: debian:forky
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Rust & GPUI build dependencies
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends \
+            build-essential ca-certificates clang cmake curl dpkg-dev git \
+            libasound2-dev libclang-dev libdbus-1-dev libfontconfig-dev \
+            libfreetype-dev libgstreamer-plugins-base1.0-dev libgstreamer1.0-dev \
+            libpipewire-0.3-dev libsqlite3-dev libssl-dev libvulkan-dev \
+            libwayland-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev \
+            libxcb1-dev libxkbcommon-dev pkg-config
+          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain stable
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+
+      - name: Build denial-apps Debian package
+        run: ./build.sh denial-apps
+
+      - name: Upload denial-apps .deb package
+        uses: actions/upload-artifact@v4
+        with:
+          name: denial-apps-deb
+          path: build/denial-apps-debs/*.deb
+          retention-days: 7
+
   # Stage 2: Extend base CLI rootfs in parallel for all GNOME Mobile & Denial variants
   variants:
     name: "Stage 2: ${{ matrix.name }}"
-    needs: [base-cli, droidloom-debs]
+    needs: [base-cli, droidloom-debs, denial-apps-deb]
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 120
     strategy:
@@ -211,6 +245,13 @@ jobs:
           name: droidloom-base-debs
           path: build/droidloom-debs
 
+      - name: Download prebuilt denial-apps DEB
+        if: matrix.de == 'denial'
+        uses: actions/download-artifact@v4
+        with:
+          name: denial-apps-deb
+          path: build/denial-apps-debs
+
       - name: Fetch GNOME Shell Mobile 51 & build sheng-gnome-mobile
         if: matrix.de == 'gnome-mobile'
         env:
@@ -246,7 +287,7 @@ jobs:
   # Stage 3: Collect all variants + shared boot images, generate SHA256SUMS, and publish GitHub Release
   release:
     name: "Stage 3: Publish GitHub Release"
-    needs: [base-cli, variants]
+    needs: [base-cli, denial-apps-deb, variants]
     if: startsWith(github.ref, 'refs/tags/v') || github.event.inputs.publish_release == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -257,6 +298,12 @@ jobs:
           pattern: release-*
           path: release-assets
           merge-multiple: true
+
+      - name: Download standalone denial-apps .deb
+        uses: actions/download-artifact@v4
+        with:
+          name: denial-apps-deb
+          path: release-assets
 
       - name: Generate unified SHA256SUMS
         run: |

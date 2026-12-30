@@ -15,8 +15,9 @@ UNITS=(
     gdm3.service
     bluetooth.service
     fprintd.service
-    iio-sensor-proxy.service
+    qrtr-ns.service
     adsprpcd-sensorspd.service
+    iio-sensor-proxy.service
     mnt-persist.mount
     sheng-wlan.service
     bootmac-fix-bluetooth.service
@@ -39,6 +40,7 @@ if [[ "${SHENG_DE:-gnome-mobile}" == "cli" ]]; then
     systemctl set-default multi-user.target 2>/dev/null || true
 else
     systemctl set-default graphical.target 2>/dev/null || true
+    systemctl --global enable sheng-snapshot-camera-perm.service 2>/dev/null || true
 fi
 
 # Copy /etc/skel/.config defaults if sheng-gnome-mobile installed monitors.xml after hook 10

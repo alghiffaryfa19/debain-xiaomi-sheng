@@ -61,6 +61,31 @@ for attempt in 1 2 3; do
 done
 CHROOT_EOF
 
+# Install prebuilt denial-apps (Calculator, Clock, Files, Gallery) if staged
+DENIAL_APPS_DIR="${DENIAL_APPS_DEB_DIR:-$ROOT/build/denial-apps-debs}"
+shopt -s nullglob
+DENIAL_APPS_DEBS=("$DENIAL_APPS_DIR"/denial-apps_*.deb)
+shopt -u nullglob
+if (( ${#DENIAL_APPS_DEBS[@]} > 0 )); then
+    echo "[22-install-denial] Installing denial-apps (${#DENIAL_APPS_DEBS[@]} package)..."
+    mkdir -p "$ROOTFS/tmp/denial-apps-debs"
+    cp -f "${DENIAL_APPS_DEBS[@]}" "$ROOTFS/tmp/denial-apps-debs/"
+    chroot "$ROOTFS" /bin/bash -e <<'CHROOT_EOF'
+export DEBIAN_FRONTEND=noninteractive
+apt-get install -y --no-install-recommends \
+    -o Acquire::Retries=5 \
+    -o Dpkg::Options::="--force-confdef" \
+    -o Dpkg::Options::="--force-confold" \
+    -o Dpkg::Options::="--force-overwrite" \
+    /tmp/denial-apps-debs/*.deb
+rm -rf /tmp/denial-apps-debs
+systemctl enable denial-clock-wake.service 2>/dev/null || true
+systemctl --global enable denial-clockd.service 2>/dev/null || true
+CHROOT_EOF
+else
+    echo "[22-install-denial] No prebuilt denial-apps_*.deb in $DENIAL_APPS_DIR; skipping native denial-apps."
+fi
+
 # Ensure GDM3 waits briefly for the native Adreno/DPU KMS card before starting
 install -d -m 0755 "$ROOTFS/usr/lib/systemd/system/gdm.service.d"
 cp -f "$ROOT/packages/sheng-gnome-mobile/usr/lib/systemd/system/gdm.service.d/20-native-kms.conf" \

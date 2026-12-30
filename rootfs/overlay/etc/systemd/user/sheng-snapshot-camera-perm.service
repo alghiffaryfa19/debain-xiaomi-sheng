@@ -1,0 +1,11 @@
+[Unit]
+Description=Pre-authorize GNOME Snapshot camera portal permission on first login
+After=xdg-desktop-portal.service xdg-permission-store.service
+ConditionPathExists=!%h/.local/state/sheng-snapshot-camera-perm.done
+
+[Service]
+Type=oneshot
+ExecStart=/bin/sh -c 'mkdir -p "$HOME/.local/state" && gdbus call --session --dest org.freedesktop.impl.portal.PermissionStore --object-path /org/freedesktop/impl/portal/PermissionStore --method org.freedesktop.impl.portal.PermissionStore.SetPermission devices true camera org.gnome.Snapshot "[\x27yes\x27]" && touch "$HOME/.local/state/sheng-snapshot-camera-perm.done"'
+
+[Install]
+WantedBy=graphical-session.target

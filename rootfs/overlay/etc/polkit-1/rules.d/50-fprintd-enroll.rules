@@ -1,0 +1,8 @@
+// Allow active local sudo users to enroll/remove their own fingerprints in Settings
+// without stalling on a secondary polkit dialog while fprintd holds a Claim.
+polkit.addRule(function(action, subject) {
+    if (action.id == "net.reactivated.fprint.device.enroll" &&
+        subject.local && subject.active && subject.isInGroup("sudo")) {
+        return polkit.Result.YES;
+    }
+});
