@@ -117,7 +117,7 @@
     "xdg-desktop-portal",
     "xdg-desktop-portal-gtk",
     "xdg-user-dirs",
-    "foot",
+    "gnome-terminal",
     "at-spi2-core",
     "gnome-keyring",
     "libpam-gnome-keyring",

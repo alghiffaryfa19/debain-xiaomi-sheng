@@ -86,6 +86,15 @@ else
     echo "[22-install-denial] No prebuilt denial-apps_*.deb in $DENIAL_APPS_DIR; skipping native denial-apps."
 fi
 
+# Ensure gnome-terminal is visible in Denial's launcher (override OnlyShowIn=GNOME in /usr/local/share/applications
+# so it survives future apt upgrades of gnome-terminal).
+if [[ -f "$ROOTFS/usr/share/applications/org.gnome.Terminal.desktop" ]]; then
+    install -d -m 0755 "$ROOTFS/usr/local/share/applications"
+    sed '/^OnlyShowIn=/d' "$ROOTFS/usr/share/applications/org.gnome.Terminal.desktop" \
+        > "$ROOTFS/usr/local/share/applications/org.gnome.Terminal.desktop"
+    chmod 0644 "$ROOTFS/usr/local/share/applications/org.gnome.Terminal.desktop"
+fi
+
 # Ensure GDM3 waits briefly for the native Adreno/DPU KMS card before starting
 install -d -m 0755 "$ROOTFS/usr/lib/systemd/system/gdm.service.d"
 cp -f "$ROOT/packages/sheng-gnome-mobile/usr/lib/systemd/system/gdm.service.d/20-native-kms.conf" \
